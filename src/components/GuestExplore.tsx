@@ -1,0 +1,244 @@
+// ============================================================================
+// ASK JUNO — Guest Explore (exploration before signup, no auth required)
+// ============================================================================
+// Shows recommended colleges with inline detail expansion, a side-by-side
+// comparison (up to 3), and relevant scholarships. All data is derived from
+// the catalogue + recommender client-side so guests can explore freely.
+// ============================================================================
+import { useState } from 'react';
+import {
+  MapPin,
+  Wallet,
+  BadgeCheck,
+  Heart,
+  GitCompare,
+  GraduationCap,
+  ChevronDown,
+  X,
+  ExternalLink,
+} from 'lucide-react';
+import { Card, Badge } from './ui';
+import { SCHOLARSHIPS, formatFees } from '../data';
+import type { College, Recommendation, Scholarship, StudentProfile } from '../types';
+
+export function GuestExplore({
+  recommendations,
+  profile,
+  saved,
+  onToggleSave,
+  onStartSignup,
+}: {
+  recommendations: Recommendation[];
+  profile: StudentProfile;
+  saved: Set<string>;
+  onToggleSave: (id: string) => void;
+  onStartSignup: () => void;
+}) {
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [compare, setCompare] = useState<string[]>([]);
+
+  const toggleCompare = (id: string) => {
+    setCompare((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : prev.length < 3 ? [...prev, id] : prev
+    );
+  };
+
+  const compareColleges = compare
+    .map((id) => recommendations.find((r) => r.college.id === id)?.college)
+    .filter(Boolean) as College[];
+
+  const relevantScholarships: Scholarship[] = SCHOLARSHIPS.filter((s) =>
+    profile.destination === 'Abroad' ? s.forAbroad : !s.forAbroad || profile.destination === 'Both'
+  );
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-neutral-800">Your recommendations</h1>
+          <p className="text-sm text-neutral-500">
+            Explore {recommendations.length} college{recommendations.length !== 1 ? 's' : ''} matched to your preferences — no account needed yet.
+          </p>
+        </div>
+        <button
+          onClick={onStartSignup}
+          className="rounded-full bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
+        >
+          Create my account
+        </button>
+      </div>
+
+      {/* College cards */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        {recommendations.map((r) => {
+          const c = r.college;
+          const isExpanded = expanded === c.id;
+          const isSaved = saved.has(c.id);
+          const isComparing = compare.includes(c.id);
+          return (
+            <Card key={c.id} className="p-5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="font-semibold text-neutral-800">{c.name}</h3>
+                  <p className="flex items-center gap-1 text-xs text-neutral-500">
+                    <MapPin className="size-3" /> {c.city}, {c.country}
+                  </p>
+                </div>
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() => onToggleSave(c.id)}
+                    className={`rounded-full p-1.5 transition ${
+                      isSaved ? 'bg-rose-500 text-white' : 'bg-neutral-100 text-neutral-400 hover:bg-rose-100 hover:text-rose-500'
+                    }`}
+                  >
+                    <Heart className="size-3.5" />
+                  </button>
+                  <button
+                    onClick={() => toggleCompare(c.id)}
+                    className={`rounded-full p-1.5 transition ${
+                      isComparing ? 'bg-indigo-600 text-white' : 'bg-neutral-100 text-neutral-400 hover:bg-indigo-100 hover:text-indigo-600'
+                    }`}
+                    title="Add to compare"
+                  >
+                    <GitCompare className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                <Badge tone={r.risk === 'Safe' ? 'emerald' : r.risk === 'Target' ? 'indigo' : 'amber'}>
+                  {r.risk} · {r.score}
+                </Badge>
+                {c.verified && <Badge tone="emerald"><BadgeCheck className="size-3" /> Verified</Badge>}
+                {c.courses.slice(0, 2).map((course) => (
+                  <span key={course} className="rounded-md bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600">{course}</span>
+                ))}
+              </div>
+
+              <div className="mt-2 flex items-center justify-between text-xs text-neutral-500">
+                <span className="flex items-center gap-1"><Wallet className="size-3" /> {formatFees(c)}</span>
+                <a href={c.sourceUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 font-medium text-indigo-600 hover:underline">
+                  Visit <ExternalLink className="size-3" />
+                </a>
+              </div>
+
+              {/* Why recommended */}
+              {r.reasons.length > 0 && (
+                <p className="mt-2 text-[11px] leading-relaxed text-neutral-500">✓ {r.reasons[0]}</p>
+              )}
+
+              {/* Expand for details */}
+              <button
+                onClick={() => setExpanded(isExpanded ? null : c.id)}
+                className="mt-3 flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline"
+              >
+                {isExpanded ? 'Hide details' : 'View details'} <ChevronDown className={`size-3.5 transition ${isExpanded ? 'rotate-180' : ''}`} />
+              </button>
+
+              {isExpanded && (
+                <div className="mt-3 space-y-1.5 border-t border-neutral-100 pt-3 text-xs">
+                  <DetailRow label="Type" value={c.type} />
+                  <DetailRow label="Programme levels" value={c.levels.join(', ')} />
+                  <DetailRow label="Courses" value={c.courses.join(', ')} />
+                  <DetailRow label="Admission" value={c.admission} />
+                  <DetailRow label="Placements" value={c.placements} />
+                  {c.ranking && <DetailRow label="Ranking" value={c.ranking} />}
+                  <DetailRow label="Accreditation" value={c.accreditation} />
+                  {c.cutoff && profile.level && (c.cutoff[profile.level as keyof typeof c.cutoff] ?? 0) > 0 && (
+                    <DetailRow label={`Typical ${profile.level} cutoff`} value={`${c.cutoff[profile.level as keyof typeof c.cutoff]}%`} />
+                  )}
+                  {r.reasons.slice(1).map((reason, i) => (
+                    <p key={i} className="text-neutral-500">✓ {reason}</p>
+                  ))}
+                </div>
+              )}
+            </Card>
+          );
+        })}
+      </div>
+
+      {/* Compare */}
+      {compareColleges.length > 0 && (
+        <Card className="overflow-x-auto p-0">
+          <div className="flex items-center justify-between border-b border-neutral-200 p-4">
+            <h2 className="text-sm font-semibold text-neutral-700">
+              Compare ({compareColleges.length}/3)
+            </h2>
+            <button onClick={() => setCompare([])} className="text-xs text-neutral-400 hover:text-rose-600">
+              <X className="size-4" /> Clear
+            </button>
+          </div>
+          <table className="w-full min-w-[560px] border-collapse">
+            <tbody>
+              <CompareRow label="Location" colleges={compareColleges} get={(c) => `${c.city}, ${c.country}`} />
+              <CompareRow label="Fees / yr" colleges={compareColleges} get={(c) => formatFees(c)} />
+              <CompareRow label="Courses" colleges={compareColleges} get={(c) => c.courses.join(', ')} />
+              <CompareRow label="Admission" colleges={compareColleges} get={(c) => c.admission} />
+              <CompareRow label="Placement" colleges={compareColleges} get={(c) => c.placements} />
+              {compareColleges[0]?.ranking && <CompareRow label="Ranking" colleges={compareColleges} get={(c) => c.ranking || '—'} />}
+            </tbody>
+          </table>
+        </Card>
+      )}
+
+      {/* Scholarships */}
+      <Card>
+        <div className="mb-3 flex items-center gap-2">
+          <GraduationCap className="size-5 text-indigo-500" />
+          <h2 className="text-sm font-semibold text-neutral-700">Relevant scholarships</h2>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {relevantScholarships.map((s) => (
+            <div key={s.id} className="rounded-xl border border-neutral-200 p-4">
+              <div className="flex items-start justify-between">
+                <h3 className="font-medium text-neutral-800">{s.name}</h3>
+                {s.verified ? <Badge tone="emerald">Verified</Badge> : <Badge tone="neutral">{s.forAbroad ? 'Abroad' : 'India'}</Badge>}
+              </div>
+              <p className="mt-1 text-sm font-semibold text-indigo-600">{s.amount}</p>
+              <p className="mt-1 text-xs leading-relaxed text-neutral-500">{s.eligibility}</p>
+              <div className="mt-2 flex items-center justify-between">
+                <span className="text-xs text-neutral-400">Due: {s.deadline}</span>
+                <a href={s.link} target="_blank" rel="noreferrer" className="text-xs font-medium text-indigo-600 hover:underline">Apply</a>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      {/* Signup CTA */}
+      <div className="rounded-2xl border border-indigo-200 bg-indigo-50 p-6 text-center">
+        <h2 className="text-lg font-semibold text-neutral-800">Your personalised college recommendations are ready!</h2>
+        <p className="mx-auto mt-2 max-w-md text-sm text-neutral-600">
+          Create your free ASK JUNO account to save your admission profile, track your shortlisted colleges and access your personalised student dashboard anytime.
+        </p>
+        <button
+          onClick={onStartSignup}
+          className="mt-5 rounded-full bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
+        >
+          Create My Account
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function DetailRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-3">
+      <span className="text-neutral-400">{label}</span>
+      <span className="text-right text-neutral-700">{value}</span>
+    </div>
+  );
+}
+
+function CompareRow({ label, colleges, get }: { label: string; colleges: College[]; get: (c: College) => string }) {
+  return (
+    <tr className="border-b border-neutral-100">
+      <td className="p-3 text-xs font-medium text-neutral-400" style={{ width: 110 }}>{label}</td>
+      {colleges.map((c) => (
+        <td key={c.id} className="p-3 text-xs text-neutral-700">{get(c)}</td>
+      ))}
+    </tr>
+  );
+}
