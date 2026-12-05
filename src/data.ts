@@ -653,9 +653,18 @@ export const ACCOMMODATION_OPTIONS: AccommodationPreference[] = [
   'College hostel',
   'Private hostel / PG',
   'Rental accommodation',
+  'Day scholar',
   'Living with family',
   'No accommodation required',
   'Need recommendations',
+];
+
+// Food preference options shown alongside accommodation.
+export const FOOD_PREFERENCES = [
+  'Vegetarian',
+  'Non-vegetarian',
+  'Egg',
+  'No preference',
 ];
 
 // Additional support & services offered after accommodation and before college

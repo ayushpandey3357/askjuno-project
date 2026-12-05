@@ -6,7 +6,7 @@
 // ============================================================================
 import { useEffect, useState, useCallback } from 'react';
 import { Save, Upload, Trash2, Check } from 'lucide-react';
-import { api } from '../lib/api';
+import { data } from '../lib/store';
 import { useAuth } from '../lib/auth';
 import { Card, Button, LoadingState } from './ui';
 import { ACCOMMODATION_OPTIONS } from '../data';
@@ -44,7 +44,7 @@ export function Profile() {
 
   const load = useCallback(async () => {
     try {
-      const [res, docRes] = await Promise.all([api.profile.get(), api.documents.list()]);
+      const [res, docRes] = await Promise.all([data.profile.get(), data.documents.list()]);
       const p = res.profile;
       const pre = res.preferences;
       if (p) {
@@ -57,15 +57,16 @@ export function Profile() {
         setEntranceScore(p.entranceScore != null ? String(p.entranceScore) : '');
       }
       if (pre) {
-        setDestination(pre.destination || '');
-        setCountry(pre.preferredCountry || '');
-        setCity(pre.preferredCity || '');
-        setProgramme(pre.programmeLevel || '');
-        setCourse(pre.preferredCourse || '');
-        setBudget(pre.annualTuitionBudget != null ? String(pre.annualTuitionBudget) : '');
-        setTotalBudget(pre.totalBudget != null ? String(pre.totalBudget) : '');
-        setAccommodation(pre.accommodationType || '');
-        setAccomBudget(pre.accommodationBudget != null ? String(pre.accommodationBudget) : '');
+        const r = pre as Record<string, string | number | null>;
+        setDestination(String(r.destination || ''));
+        setCountry(String(r.preferredCountry || ''));
+        setCity(String(r.preferredCity || ''));
+        setProgramme(String(r.programmeLevel || ''));
+        setCourse(String(r.preferredCourse || ''));
+        setBudget(r.annualTuitionBudget != null ? String(r.annualTuitionBudget) : '');
+        setTotalBudget(r.totalBudget != null ? String(r.totalBudget) : '');
+        setAccommodation(String(r.accommodationType || ''));
+        setAccomBudget(r.accommodationBudget != null ? String(r.accommodationBudget) : '');
       }
       setDocs(docRes.documents);
     } catch {
@@ -84,12 +85,12 @@ export function Profile() {
     setSaved(false);
     try {
       await Promise.all([
-        api.profile.update({
+        data.profile.update({
           phone, highestQualification: qualification, examinationName: examName,
           marks: marks ? Number(marks) : null, passingYear, entranceExam,
           entranceScore: entranceScore ? Number(entranceScore) : null,
         }),
-        api.profile.updatePreferences({
+        data.profile.updatePreferences({
           destination, preferredCountry: country, preferredCity: city,
           programmeLevel: programme, preferredCourse: course,
           annualTuitionBudget: budget ? Number(budget) : null,
@@ -109,7 +110,7 @@ export function Profile() {
 
   const onUpload = async (file: File) => {
     try {
-      const res = await api.documents.upload(file);
+      const res = await data.documents.upload(file);
       if (res.success) setDocs((d) => [...d, res.document]);
     } catch {
       /* ignore */
@@ -185,7 +186,7 @@ export function Profile() {
               {docs.map((d) => (
                 <div key={d.id} className="flex items-center justify-between rounded-lg bg-neutral-50 px-3 py-1.5 text-sm">
                   <span className="text-neutral-700">📄 {d.documentName}</span>
-                  <button onClick={async () => { await api.documents.remove(d.id); setDocs((x) => x.filter((y) => y.id !== d.id)); }} className="text-neutral-400 hover:text-rose-600">
+                  <button onClick={async () => { await data.documents.remove(d.id); setDocs((x) => x.filter((y) => y.id !== d.id)); }} className="text-neutral-400 hover:text-rose-600">
                     <Trash2 className="size-4" />
                   </button>
                 </div>

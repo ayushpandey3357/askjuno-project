@@ -3,7 +3,8 @@
 // ============================================================================
 import { useEffect, useState, useCallback } from 'react';
 import { Upload, Trash2, FileText, Download } from 'lucide-react';
-import { api, type AcademicDocument } from '../lib/api';
+import { data } from '../lib/store';
+import { type AcademicDocument } from '../lib/api';
 import { Card, EmptyState, LoadingState, Button } from './ui';
 
 export function Documents() {
@@ -14,7 +15,7 @@ export function Documents() {
 
   const load = useCallback(async () => {
     try {
-      const res = await api.documents.list();
+      const res = await data.documents.list();
       setDocs(res.documents);
     } catch {
       /* ignore */
@@ -27,7 +28,7 @@ export function Documents() {
 
   const onUpload = async (file: File) => {
     try {
-      const res = await api.documents.upload(file);
+      const res = await data.documents.upload(file);
       if (res.success) setDocs((d) => [res.document, ...d]);
     } catch {
       /* ignore */
@@ -35,14 +36,14 @@ export function Documents() {
   };
 
   const remove = async (id: string) => {
-    await api.documents.remove(id);
+    await data.documents.remove(id);
     setDocs((d) => d.filter((x) => x.id !== id));
   };
 
   const generate = async () => {
     setGenLoading(true);
     try {
-      const res = await api.reports.generate();
+      const res = await data.reports.generate();
       setReport({ csv: res.csv, filename: res.filename, message: `Generated via ${res.provider}.` });
     } catch (err) {
       setReport({ message: err instanceof Error ? err.message : 'Generation failed.' });

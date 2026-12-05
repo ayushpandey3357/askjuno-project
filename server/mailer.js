@@ -212,8 +212,7 @@ async function sendViaMock({ to, subject, text, html, csv, filename, profile }) 
 export async function deliverReportEmail({ to, profile, recommendations, scholarships }) {
   const csv = buildReportCSV(profile, recommendations, scholarships);
   const filename = `askjuno-admission-report-${String(to).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}.csv`;
-  const firstName = (profile.fullName || profile.studentName || 'student').split(' ')[0];
-  const subject = `Your Ask Juno admission report, ${firstName}`;
+  const subject = 'Your Personalised ASK JUNO College Admission Report';
   const text = buildTextBody(profile, recommendations, scholarships);
   const html = buildHtmlBody(profile, recommendations, scholarships);
 

@@ -18,7 +18,8 @@ import {
   Circle,
   Clock,
 } from 'lucide-react';
-import { api, type Recommendation, type PreferencesData } from '../lib/api';
+import { data } from '../lib/store';
+import { type Recommendation, type PreferencesData } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { Card, EmptyState, LoadingState, Badge } from './ui';
 import type { NavKey } from './Sidebar';
@@ -49,14 +50,14 @@ export function Dashboard({ onNavigate }: { onNavigate: (k: NavKey) => void }) {
   const load = useCallback(async () => {
     try {
       const [journey, savedRes, appsRes, schRes, recRes] = await Promise.all([
-        api.journey.get(),
-        api.colleges.saved(),
-        api.applications.list(),
-        api.scholarships.tracked(),
-        api.colleges.recommendations(),
+        data.journey.get(),
+        data.colleges.saved(),
+        data.applications.list(),
+        data.scholarships.tracked(),
+        data.colleges.recommendations(),
       ]);
       setProgress(journey.progress);
-      setPrefs(journey.preferences);
+      setPrefs(journey.preferences as PreferencesData | null);
       setRecs(recRes.recommendations);
       setSavedCount(savedRes.saved.length);
       setAppCount(appsRes.applications.filter((a) => !['Accepted', 'Rejected'].includes(a.status)).length);

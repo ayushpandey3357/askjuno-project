@@ -32,6 +32,7 @@ export type AccommodationPreference =
   | 'College hostel'
   | 'Private hostel / PG'
   | 'Rental accommodation'
+  | 'Day scholar'
   | 'Living with family'
   | 'No accommodation required'
   | 'Need recommendations';
@@ -105,9 +106,14 @@ export interface StudentProfile {
   marksVerified: boolean;
   // Accommodation (collected before scholarship recommendations)
   accommodation: AccommodationPreference | '';
+  parentJourney: boolean;
+  foodPreference: string;
   // Academic scorecard detail
   examName: string;
+  highestQualification: string;
+  examinationName: string;
   passingYear: string;
+  entranceExam: string;
   entranceScore: number | '';
   // Email collection (final step)
   studentName: string;

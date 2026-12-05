@@ -21,12 +21,10 @@ export function Landing({ onStart }: { onStart: () => void }) {
           J
         </div>
         <h1 className="mt-6 font-serif text-4xl font-semibold leading-tight">
-          Ask Juno
+          Hi, I&apos;m Juno.
         </h1>
         <p className="mx-auto mt-3 max-w-md text-[15px] leading-relaxed text-neutral-600">
-          Your AI admission counsellor. Discover suitable colleges in India and
-          abroad based on your profile, course, location and budget — in a
-          3-minute conversation. No forms. No sign-up.
+          Your personal guide to finding the right college, course, and career.
         </p>
         <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
           <Button onClick={onStart} className="gap-2">

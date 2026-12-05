@@ -1,9 +1,12 @@
 // ============================================================================
 // ASK JUNO — Scholarships & Loans dashboard
 // ============================================================================
-import { useEffect, useState, useCallback } from 'react';
-import { Plus, ExternalLink, X, Filter } from 'lucide-react';
-import { api, type ScholarshipRecord, type ScholarshipTrack } from '../lib/api';
+import { useEffect, useState, useCallback, useMemo } from 'react';
+import { Plus, ExternalLink, X, Filter, Wallet, Calculator } from 'lucide-react';
+import { data } from '../lib/store';
+import { type ScholarshipRecord, type ScholarshipTrack } from '../lib/api';
+import { LOANS } from '../data';
+import type { Loan } from '../types';
 import { Card, EmptyState, LoadingState, Badge } from './ui';
 
 const STATUSES = ['Interested', 'Applied', 'Under Review', 'Accepted', 'Rejected'];
@@ -15,11 +18,16 @@ export function ScholarshipsScreen() {
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
 
+  // EMI calculator state
+  const [principal, setPrincipal] = useState(1000000);
+  const [rate, setRate] = useState(9.5);
+  const [tenure, setTenure] = useState(10);
+
   const load = useCallback(async () => {
     try {
       const [l, t] = await Promise.all([
-        api.scholarships.list(destination ? { destination } : {}),
-        api.scholarships.tracked(),
+        data.scholarships.list(destination ? { destination } : {}),
+        data.scholarships.tracked(),
       ]);
       setList(l.scholarships);
       setTracked(t.tracked);
@@ -33,11 +41,11 @@ export function ScholarshipsScreen() {
   useEffect(() => { load(); }, [load]);
 
   const track = async (id: string) => {
-    await api.scholarships.track(id);
+    await data.scholarships.track(id);
     load();
   };
   const setStatus = async (id: string, status: string) => {
-    await api.scholarships.updateStatus(id, status);
+    await data.scholarships.updateStatus(id, status);
     load();
   };
 
@@ -45,6 +53,15 @@ export function ScholarshipsScreen() {
     s.name.toLowerCase().includes(q.toLowerCase()) || s.eligibility.toLowerCase().includes(q.toLowerCase())
   );
   const trackedIds = new Set(tracked.map((t) => t.scholarship_id));
+
+  // EMI = P × r × (1+r)^n / ((1+r)^n − 1)
+  const emi = useMemo(() => {
+    const r = rate / 100 / 12;
+    const n = tenure * 12;
+    if (r === 0) return principal / n;
+    const factor = Math.pow(1 + r, n);
+    return (principal * r * factor) / (factor - 1);
+  }, [principal, rate, tenure]);
 
   if (loading) return <LoadingState label="Loading scholarships…" />;
 
@@ -117,7 +134,7 @@ export function ScholarshipsScreen() {
                         Apply <ExternalLink className="size-3" />
                       </a>
                       {isTracked && t ? (
-                        <button onClick={async () => { await api.scholarships.updateStatus(t.id, 'Rejected'); /* removal via re-track */ }} className="flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-rose-600">
+                        <button onClick={async () => { await data.scholarships.updateStatus(t.id, 'Rejected'); /* removal via re-track */ }} className="flex items-center gap-1 text-xs font-medium text-neutral-500 hover:text-rose-600">
                           <X className="size-3.5" /> Stop
                         </button>
                       ) : (
@@ -132,6 +149,87 @@ export function ScholarshipsScreen() {
             })}
           </div>
         )}
+      </Card>
+
+      {/* Education loans */}
+      <Card>
+        <div className="mb-3 flex items-center gap-2">
+          <Wallet className="size-4 text-emerald-600" />
+          <h2 className="text-sm font-semibold text-neutral-700">Education loans</h2>
+        </div>
+        <p className="mb-3 text-xs text-neutral-500">
+          Real education-loan options from Indian and international lenders. Ask Juno does not issue loans directly —
+          apply through the lender's official website.
+        </p>
+        {/* EMI calculator */}
+        <div className="mb-4 rounded-xl border border-emerald-100 bg-emerald-50/40 p-4">
+          <div className="mb-3 flex items-center gap-2">
+            <Calculator className="size-4 text-emerald-600" />
+            <h3 className="text-sm font-semibold text-neutral-700">EMI Calculator</h3>
+          </div>
+          <div className="grid gap-4 md:grid-cols-[1fr_auto]">
+            <div className="space-y-2">
+              <div>
+                <div className="mb-1 flex justify-between text-xs">
+                  <span className="text-neutral-500">Loan amount</span>
+                  <span className="font-semibold text-emerald-700">₹{principal.toLocaleString('en-IN')}</span>
+                </div>
+                <input type="range" min={50000} max={10000000} step={50000} value={principal}
+                  onChange={(e) => setPrincipal(Number(e.target.value))} className="w-full accent-emerald-600" />
+              </div>
+              <div>
+                <div className="mb-1 flex justify-between text-xs">
+                  <span className="text-neutral-500">Interest rate</span>
+                  <span className="font-semibold text-emerald-700">{rate.toFixed(2)}%</span>
+                </div>
+                <input type="range" min={7} max={15} step={0.05} value={rate}
+                  onChange={(e) => setRate(Number(e.target.value))} className="w-full accent-emerald-600" />
+              </div>
+              <div>
+                <div className="mb-1 flex justify-between text-xs">
+                  <span className="text-neutral-500">Tenure</span>
+                  <span className="font-semibold text-emerald-700">{tenure} yrs</span>
+                </div>
+                <input type="range" min={1} max={20} step={1} value={tenure}
+                  onChange={(e) => setTenure(Number(e.target.value))} className="w-full accent-emerald-600" />
+              </div>
+            </div>
+            <div className="flex flex-col items-center justify-center rounded-lg bg-white px-4 py-3 text-center">
+              <div className="text-xs text-neutral-500">Monthly EMI</div>
+              <div className="font-serif text-2xl font-semibold text-emerald-700">
+                ₹{Math.round(emi).toLocaleString('en-IN')}
+              </div>
+              <div className="mt-1 text-[10px] text-neutral-400">
+                Total: ₹{Math.round(emi * tenure * 12).toLocaleString('en-IN')}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          {LOANS.map((l: Loan) => (
+            <div key={l.id} className="rounded-xl border border-neutral-200 p-4">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="font-medium text-neutral-800">{l.name}</h3>
+                  <p className="mt-0.5 text-xs text-neutral-500">{l.bank}</p>
+                </div>
+                {l.verified ? <Badge tone="emerald">Verified</Badge> : <Badge tone="neutral">Lender</Badge>}
+              </div>
+              <dl className="mt-2 space-y-1 text-xs text-neutral-600">
+                <div className="flex justify-between gap-2"><dt className="text-neutral-400">Amount</dt><dd className="font-medium text-neutral-700">{l.amount}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-neutral-400">Interest</dt><dd className="font-medium text-neutral-700">{l.interest}</dd></div>
+                <div className="flex justify-between gap-2"><dt className="text-neutral-400">Tenure</dt><dd className="font-medium text-neutral-700">{l.tenure}</dd></div>
+              </dl>
+              <p className="mt-2 text-xs leading-relaxed text-neutral-500">{l.eligibility}</p>
+              <div className="mt-3 border-t border-neutral-100 pt-3">
+                <a href={l.link} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline">
+                  Visit lender <ExternalLink className="size-3" />
+                </a>
+              </div>
+            </div>
+          ))}
+        </div>
       </Card>
     </div>
   );

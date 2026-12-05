@@ -13,7 +13,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { api, setToken, getTokenValue, type AuthUser } from './api';
+import { setToken, type AuthUser } from './api';
+import { data } from './store';
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -32,20 +33,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
-    if (!getTokenValue()) {
-      setUser(null);
-      setLoading(false);
-      return;
-    }
-    try {
-      const res = await api.auth.me();
-      if (res.success && res.user) {
-        setUser(res.user);
-      } else {
-        setUser(null);
-        setToken(null);
-      }
-    } catch {
+    const res = await data.auth.me();
+    if (res.success && res.user) {
+      setUser(res.user);
+    } else {
       setUser(null);
       setToken(null);
     }
@@ -57,14 +48,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const login = useCallback(async (email: string, password: string) => {
-    const res = await api.auth.login({ email, password });
+    const res = await data.auth.login({ email, password });
     if (!res.success || !res.token) throw new Error(res.error || 'Login failed.');
     setToken(res.token);
     if (res.user) setUser(res.user);
   }, []);
 
   const register = useCallback(async (fullName: string, email: string, password: string) => {
-    const res = await api.auth.register({ fullName, email, password });
+    const res = await data.auth.register({ fullName, email, password });
     if (!res.success || !res.token) throw new Error(res.error || 'Registration failed.');
     setToken(res.token);
     if (res.user) setUser(res.user);
@@ -72,7 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
-    api.auth.logout().catch(() => {});
+    data.auth.logout().catch(() => {});
     setToken(null);
     setUser(null);
   }, []);

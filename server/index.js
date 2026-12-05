@@ -14,8 +14,10 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { prisma } from './db.js';
 import { hashPassword, verifyPassword, signToken, requireAuth, isValidEmail } from './auth.js';
-import { recommend, getCollegeById, COLLEGES } from './catalog.js';
+import { recommend, getCollegeById, COLLEGES, LOANS_SEED } from './catalog.js';
 import { deliverReportEmail, buildReportCSV } from './mailer.js';
+import { buildReportPDF, reportPdfFilename } from './pdfReport.js';
+import { sendWhatsAppReport, isWhatsAppConfigured, validatePhoneNumber } from './whatsapp.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UPLOAD_DIR = path.join(__dirname, 'uploads');
@@ -616,6 +618,179 @@ app.get('/api/reports/history', requireAuth, wrap(async (req, res) => {
 }));
 
 // ---------------------------------------------------------------------------
+// REPORT DELIVERY (email CSV / WhatsApp PDF / PDF download)
+// ---------------------------------------------------------------------------
+// Builds the full report payload (profile, recommendations, scholarships, loans)
+// for a user from the database.
+async function loadReportData(userId) {
+  const [user, prefs, profile, recRows, schRows] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId } }),
+    prisma.admissionPreferences.findUnique({ where: { user_id: userId } }),
+    prisma.studentProfile.findUnique({ where: { user_id: userId } }),
+    prisma.collegeRecommendation.findMany({ where: { user_id: userId }, orderBy: { createdAt: 'desc' } }),
+    prisma.studentScholarship.findMany({ where: { user_id: userId }, include: { scholarship: true } }),
+  ]);
+  if (!user) return null;
+  const recs = recRows.map((r) => {
+    const college = getCollegeById(r.collegeId);
+    return {
+      college: college || { id: r.collegeId, name: r.collegeName, city: '', state: '', country: '', courses: [], annualFees: 0, currency: 'INR', cutoff: {}, admission: '', hostel: '', placements: '', sourceUrl: '', source: '' },
+      score: r.recommendationScore,
+      risk: r.recommendationCategory,
+      reasons: r.reasons,
+    };
+  });
+  const scholarships = schRows.map((s) => s.scholarship);
+  const reportProfile = {
+    fullName: user.fullName,
+    studentEmail: user.email,
+    ...(prefs || {}),
+    ...(profile || {}),
+    services: prefs?.services ? String(prefs.services).split(',').filter(Boolean) : [],
+  };
+  return { reportProfile, recs, scholarships, loans: LOANS_SEED };
+}
+
+// Persist a report delivery record.
+async function recordReport({ userId, channel, format, recipient, subject, status, provider, messageId, note }) {
+  return prisma.report.create({
+    data: {
+      id: `rpt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      user_id: userId,
+      channel, format, recipient, subject: subject || null,
+      status, provider: provider || null, messageId: messageId || null, note: note || null,
+    },
+  });
+}
+
+// POST /api/reports/email — send the CSV report by email (requires consent).
+app.post('/api/reports/email', requireAuth, wrap(async (req, res) => {
+  const { email, consent } = req.body || {};
+  if (consent !== true) {
+    return res.status(400).json({ success: false, error: 'Explicit consent is required to send the report by email.' });
+  }
+  const data = await loadReportData(req.user.id);
+  if (!data) return res.status(404).json({ success: false, error: 'User not found.' });
+  // If an email is explicitly provided it must be valid; otherwise use the
+  // verified account email.
+  const to = email ? String(email).trim().toLowerCase() : data.reportProfile.studentEmail;
+  if (!isValidEmail(to)) {
+    return res.status(400).json({ success: false, error: 'A valid email address is required.' });
+  }
+  try {
+    const result = await deliverReportEmail({
+      to,
+      profile: data.reportProfile,
+      recommendations: data.recs,
+      scholarships: data.scholarships,
+    });
+    await recordReport({
+      userId: req.user.id, channel: 'email', format: 'csv', recipient: to,
+      subject: 'Your Personalised ASK JUNO College Admission Report',
+      status: 'sent', provider: result.provider, messageId: result.messageId, note: result.note,
+    });
+    const csv = buildReportCSV(data.reportProfile, data.recs, data.scholarships);
+    res.json({
+      success: true, messageId: result.messageId, provider: result.provider, note: result.note,
+      csv, filename: `askjuno-admission-report-${String(to).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}.csv`,
+    });
+  } catch (e) {
+    await recordReport({
+      userId: req.user.id, channel: 'email', format: 'csv', recipient: to,
+      status: 'failed', note: e.message,
+    });
+    res.status(500).json({ success: false, error: e.message || 'Email delivery failed.' });
+  }
+}));
+
+// POST /api/reports/whatsapp — send the PDF report via WhatsApp (requires consent + valid phone).
+app.post('/api/reports/whatsapp', requireAuth, wrap(async (req, res) => {
+  const { phone, consent } = req.body || {};
+  if (consent !== true) {
+    return res.status(400).json({ success: false, error: 'Explicit consent is required to send the report via WhatsApp.' });
+  }
+  const data = await loadReportData(req.user.id);
+  if (!data) return res.status(404).json({ success: false, error: 'User not found.' });
+
+  const phoneCheck = validatePhoneNumber(phone);
+  if (!phoneCheck.valid) {
+    return res.status(400).json({ success: false, error: phoneCheck.error });
+  }
+
+  const pdf = await buildReportPDF(data.reportProfile, data.recs, data.scholarships, data.loans);
+  const filename = reportPdfFilename(data.reportProfile.studentEmail);
+
+  if (!isWhatsAppConfigured()) {
+    await recordReport({
+      userId: req.user.id, channel: 'whatsapp', format: 'pdf', recipient: phoneCheck.normalized,
+      status: 'failed', note: 'WhatsApp not configured; PDF generated for download.',
+    });
+    return res.json({
+      success: true,
+      available: false,
+      delivered: false,
+      note: 'WhatsApp integration is not configured. The PDF report has been generated — use the download option.',
+      pdf: pdf.toString('base64'), filename,
+    });
+  }
+
+  try {
+    const result = await sendWhatsAppReport({
+      to: phoneCheck.normalized,
+      pdf,
+      filename,
+      caption: `Hi ${(data.reportProfile.fullName || 'there').split(' ')[0]}, here is your personalised ASK JUNO admission report.`,
+    });
+    if (result.delivered) {
+      await recordReport({
+        userId: req.user.id, channel: 'whatsapp', format: 'pdf', recipient: phoneCheck.normalized,
+        status: 'sent', provider: result.provider, messageId: result.messageId,
+      });
+      return res.json({ success: true, delivered: true, available: true, provider: result.provider, messageId: result.messageId, note: 'Report sent via WhatsApp.' });
+    }
+    await recordReport({
+      userId: req.user.id, channel: 'whatsapp', format: 'pdf', recipient: phoneCheck.normalized,
+      status: 'failed', note: result.error,
+    });
+    return res.status(400).json({ success: false, delivered: false, error: result.error || 'WhatsApp delivery failed.' });
+  } catch (e) {
+    await recordReport({
+      userId: req.user.id, channel: 'whatsapp', format: 'pdf', recipient: phoneCheck.normalized,
+      status: 'failed', note: e.message,
+    });
+    return res.status(502).json({
+      success: false, delivered: false,
+      error: e.message || 'WhatsApp delivery failed.',
+      pdf: pdf.toString('base64'), filename,
+      note: 'WhatsApp delivery failed. The PDF report is available for download.',
+    });
+  }
+}));
+
+// POST /api/reports/pdf — generate a PDF report for direct download.
+app.post('/api/reports/pdf', requireAuth, wrap(async (req, res) => {
+  const data = await loadReportData(req.user.id);
+  if (!data) return res.status(404).json({ success: false, error: 'User not found.' });
+  const pdf = await buildReportPDF(data.reportProfile, data.recs, data.scholarships, data.loans);
+  await recordReport({
+    userId: req.user.id, channel: 'download', format: 'pdf', recipient: data.reportProfile.studentEmail,
+    status: 'sent', note: 'PDF generated for download.',
+  });
+  res.json({ success: true, pdf: pdf.toString('base64'), filename: reportPdfFilename(data.reportProfile.studentEmail) });
+}));
+
+// GET /api/reports — list persisted report delivery records for the user.
+app.get('/api/reports', requireAuth, wrap(async (req, res) => {
+  const reports = await prisma.report.findMany({ where: { user_id: req.user.id }, orderBy: { createdAt: 'desc' }, take: 20 });
+  res.json({ success: true, reports });
+}));
+
+// GET /api/whatsapp/status — tell the client whether WhatsApp delivery is configured.
+app.get('/api/whatsapp/status', (_req, res) => {
+  res.json({ success: true, available: isWhatsAppConfigured() });
+});
+
+// ---------------------------------------------------------------------------
 // GUEST SESSION (guest-first onboarding — assessment before signup)
 // ---------------------------------------------------------------------------
 const GUEST_SESSION_DAYS = 7;
@@ -947,7 +1122,14 @@ app.use((err, _req, res, _next) => {
   res.status(err.status || 500).json({ success: false, error: err.message || 'Internal server error.' });
 });
 
-app.listen(PORT, () => {
-  console.log(`Ask Juno API server running on http://localhost:${PORT}`);
-  console.log(`Email mode: ${EMAIL_MODE}`);
-});
+// Export the Express app for Vercel serverless (the platform calls this
+// per-request). In local development we also start a listening server.
+export default app;
+
+if (!process.env.VERCEL) {
+  const PORT = Number(process.env.PORT) || 3001;
+  app.listen(PORT, () => {
+    console.log(`Ask Juno API server running on http://localhost:${PORT}`);
+    console.log(`Email mode: ${EMAIL_MODE}`);
+  });
+}

@@ -2,7 +2,8 @@
 // ASK JUNO — App shell (guest-first onboarding)
 // ============================================================================
 // Guest-first flow for logged-out visitors:
-//   Landing → Guest Journey (chat + explore) → Signup → Dashboard
+//   Landing → Guest Journey (chat + explore) → Summary → Signup →
+//   Report Delivery (email/WhatsApp) → Dashboard
 // Logged-in users get the sidebar + dashboard screens. All screens connect to
 // the backend API (database as source of truth).
 // ============================================================================
@@ -12,7 +13,9 @@ import { Sidebar, type NavKey } from './components/Sidebar';
 import { Landing } from './components/Landing';
 import { JourneyFlow } from './components/JourneyFlow';
 import { GuestCounsellor } from './components/GuestCounsellor';
+import { SummaryScreen } from './components/SummaryScreen';
 import { SignupScreen } from './components/SignupScreen';
+import { ReportDelivery } from './components/ReportDelivery';
 import { Dashboard } from './components/Dashboard';
 import { Profile } from './components/Profile';
 import { MyColleges } from './components/MyColleges';
@@ -20,11 +23,15 @@ import { Compare } from './components/Compare';
 import { ScholarshipsScreen } from './components/ScholarshipsScreen';
 import { Applications } from './components/Applications';
 import { Documents } from './components/Documents';
+import { DownloadReports } from './components/DownloadReports';
 import { Settings } from './components/Settings';
 import { Counsellor } from './components/Counsellor';
-import type { StudentProfile } from './types';
+import { JourneyView } from './components/JourneyView';
+import { ExamsView } from './components/ExamsView';
+import { LoansView } from './components/LoansView';
+import type { Recommendation, StudentProfile } from './types';
 
-type GuestView = 'landing' | 'flow' | 'guest' | 'signup';
+type GuestView = 'landing' | 'flow' | 'guest' | 'summary' | 'signup' | 'reportDelivery';
 type View = GuestView | NavKey;
 
 function AppShell() {
@@ -32,6 +39,8 @@ function AppShell() {
   const [view, setView] = useState<View>('landing');
   const [signupProfile, setSignupProfile] = useState<StudentProfile | null>(null);
   const [signupSessionId, setSignupSessionId] = useState<string>('');
+  const [summaryProfile, setSummaryProfile] = useState<StudentProfile | null>(null);
+  const [summaryRecs, setSummaryRecs] = useState<Recommendation[]>([]);
 
   if (loading) {
     return (
@@ -53,12 +62,16 @@ function AppShell() {
           <div className="min-h-full p-6 lg:p-8">
             {view === 'dashboard' && <Dashboard onNavigate={navigate} />}
             {view === 'counsellor' && <Counsellor onNavigate={navigate} />}
+            {view === 'journey' && <JourneyView onNavigate={navigate} />}
             {view === 'profile' && <Profile />}
+            {view === 'exams' && <ExamsView />}
             {view === 'colleges' && <MyColleges onNavigate={navigate} />}
             {view === 'compare' && <Compare onNavigate={navigate} />}
             {view === 'scholarships' && <ScholarshipsScreen />}
+            {view === 'loans' && <LoansView />}
             {view === 'applications' && <Applications onNavigate={navigate} />}
             {view === 'documents' && <Documents />}
+            {view === 'reports' && <DownloadReports />}
             {view === 'settings' && <Settings />}
           </div>
         </main>
@@ -70,16 +83,21 @@ function AppShell() {
   const startFlow = () => setView('flow');
   const startGuest = () => setView('guest');
 
-  const onSignupReady = (profile: StudentProfile, sessionId: string) => {
+  // Guest has completed the assessment → show the personalised summary first.
+  const onSignupReady = (profile: StudentProfile, sessionId: string, recs: Recommendation[] = []) => {
+    setSummaryProfile(profile);
+    setSummaryRecs(recs);
     setSignupProfile(profile);
     setSignupSessionId(sessionId);
-    setView('signup');
+    setView('summary');
   };
 
-  const onLoggedIn = () => {
-    // The auth user is set; re-render will show the dashboard.
-    setView('dashboard');
-  };
+  // From the summary, proceed to signup.
+  const onSummarySignup = () => setView('signup');
+
+  // After signup/login → report delivery, then dashboard.
+  const onLoggedIn = () => setView('reportDelivery');
+  const onDeliveryDone = () => setView('dashboard');
 
   return (
     <div className="min-h-full bg-[#f6f5f2]">
@@ -108,9 +126,15 @@ function AppShell() {
 
         {view === 'guest' && <GuestCounsellor onSignupReady={onSignupReady} />}
 
+        {view === 'summary' && summaryProfile && (
+          <SummaryScreen profile={summaryProfile} recommendations={summaryRecs} onSignup={onSummarySignup} />
+        )}
+
         {view === 'signup' && signupProfile && signupSessionId && (
           <SignupScreen profile={signupProfile} sessionId={signupSessionId} onLoggedIn={onLoggedIn} />
         )}
+
+        {view === 'reportDelivery' && <ReportDelivery onDone={onDeliveryDone} />}
       </main>
 
       <footer className="px-5 py-4 text-center text-[11px] text-neutral-400">

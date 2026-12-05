@@ -9,7 +9,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, RotateCcw, Sparkles } from 'lucide-react';
 import { ChatCounsellor } from './ChatCounsellor';
-import { api, type StudentProfileData, type PreferencesData } from '../lib/api';
+import { data } from '../lib/store';
+import { type StudentProfileData, type PreferencesData } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { Card, Button } from './ui';
 import type { StudentProfile } from '../types';
@@ -21,13 +22,16 @@ function emptyProfile(): StudentProfile {
     budgetCurrency: 'INR', totalBudget: '', hostelBudget: '',
     needsScholarship: false, marks: '', marksUploaded: false,
     extractedMarks: '', marksVerified: false, accommodation: '',
-    examName: '', passingYear: '', entranceScore: '',
+    parentJourney: false,
+    foodPreference: '',
+    examName: '', highestQualification: '', examinationName: '',
+    passingYear: '', entranceExam: '', entranceScore: '',
     studentName: '', studentEmail: '', phone: '', services: [],
   };
 }
 
 // Map backend records → frontend StudentProfile (the chat's working shape).
-function toProfile(p: StudentProfileData | null, pre: PreferencesData | null, userName: string): StudentProfile {
+function toProfile(p: StudentProfileData | StudentProfile | null, pre: PreferencesData | null, userName: string): StudentProfile {
   const base = emptyProfile();
   if (pre) {
     base.destination = (pre.destination || '') as StudentProfile['destination'];
@@ -55,7 +59,7 @@ function toProfile(p: StudentProfileData | null, pre: PreferencesData | null, us
 // Persist the chat profile → backend (profile + preferences).
 async function persistProfile(profile: StudentProfile) {
   try {
-    await api.profile.update({
+    await data.profile.update({
       phone: null,
       highestQualification: '',
       examinationName: profile.examName || null,
@@ -64,7 +68,7 @@ async function persistProfile(profile: StudentProfile) {
       entranceExam: '',
       entranceScore: profile.entranceScore ? Number(profile.entranceScore) : null,
     });
-    await api.profile.updatePreferences({
+    await data.profile.updatePreferences({
       destination: profile.destination || null,
       preferredCountry: '',
       preferredState: '',
@@ -122,9 +126,9 @@ export function Counsellor({ onNavigate }: { onNavigate: (k: NavKey) => void }) 
   // Load saved journey on mount.
   useEffect(() => {
     let cancelled = false;
-    api.journey.get().then((res) => {
+    data.journey.get().then((res) => {
       if (cancelled) return;
-      const loaded = toProfile(res.profile, res.preferences, user?.fullName || '');
+      const loaded = toProfile(res.profile, res.preferences as PreferencesData | null, user?.fullName || '');
       const hasProgress = !!(
         res.progress &&
         (res.progress.completedSteps || '').split(',').filter(Boolean).length > 0
@@ -145,7 +149,7 @@ export function Counsellor({ onNavigate }: { onNavigate: (k: NavKey) => void }) 
     persistTimer.current = setTimeout(() => {
       persistProfile(profile);
       const steps = completedStepsFor(profile);
-      api.journey.save({ currentStep: nextStepKey(profile), completedSteps: steps, journeyStatus: 'in_progress' }).catch(() => {});
+      data.journey.save({ currentStep: nextStepKey(profile), completedSteps: steps, journeyStatus: 'in_progress' }).catch(() => {});
     }, 600);
     return () => { if (persistTimer.current) clearTimeout(persistTimer.current); };
   }, [profile, user]);

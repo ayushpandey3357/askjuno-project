@@ -11,7 +11,8 @@ import { useEffect, useRef, useState } from 'react';
 import { MessageSquare, ArrowLeft, Sparkles } from 'lucide-react';
 import { ChatCounsellor } from './ChatCounsellor';
 import { GuestExplore } from './GuestExplore';
-import { api, type GuestSessionData } from '../lib/api';
+import { data } from '../lib/store';
+import { type GuestSessionData } from '../lib/api';
 import { Card } from './ui';
 import type { Recommendation, StudentProfile } from '../types';
 
@@ -23,7 +24,10 @@ function emptyProfile(): StudentProfile {
     budgetCurrency: 'INR', totalBudget: '', hostelBudget: '',
     needsScholarship: false, marks: '', marksUploaded: false,
     extractedMarks: '', marksVerified: false, accommodation: '',
-    examName: '', passingYear: '', entranceScore: '',
+    parentJourney: false,
+    foodPreference: '',
+    examName: '', highestQualification: '', examinationName: '',
+    passingYear: '', entranceExam: '', entranceScore: '',
     studentName: '', studentEmail: '', phone: '', services: [],
   };
 }
@@ -98,7 +102,7 @@ function nextStep(profile: StudentProfile): string {
 export function GuestCounsellor({
   onSignupReady,
 }: {
-  onSignupReady: (profile: StudentProfile, sessionId: string) => void;
+  onSignupReady: (profile: StudentProfile, sessionId: string, recs?: Recommendation[]) => void;
 }) {
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<StudentProfile>(emptyProfile());
@@ -117,14 +121,14 @@ export function GuestCounsellor({
       try {
         let id = existingId;
         if (!id) {
-          const created = await api.guest.createSession();
+          const created = await data.guest.createSession();
           id = created.sessionId;
           localStorage.setItem(SESSION_KEY, id);
         } else {
-          const res = await api.guest.getSession(id);
+          const res = await data.guest.getSession(id);
           if (!res.success) {
             // expired — create fresh
-            const created = await api.guest.createSession();
+            const created = await data.guest.createSession();
             id = created.sessionId;
             localStorage.setItem(SESSION_KEY, id);
           } else if (res.session) {
@@ -142,7 +146,7 @@ export function GuestCounsellor({
         sessionIdRef.current = id;
       } catch {
         // Fallback: create a new session
-        const created = await api.guest.createSession().catch(() => null);
+        const created = await data.guest.createSession().catch(() => null);
         if (created) {
           localStorage.setItem(SESSION_KEY, created.sessionId);
           sessionIdRef.current = created.sessionId;
@@ -161,7 +165,7 @@ export function GuestCounsellor({
     persistTimer.current = setTimeout(() => {
       const payload = buildPersistPayload(profile, saved, compareIds, recs.map((r) => r.college.id));
       payload.sessionId = sessionIdRef.current;
-      api.guest.updateSession(payload).catch(() => {});
+      data.guest.updateSession(payload).catch(() => {});
     }, 600);
     return () => { if (persistTimer.current) clearTimeout(persistTimer.current); };
   }, [profile, saved, compareIds, recs]);
@@ -175,8 +179,8 @@ export function GuestCounsellor({
     // Persist final state (including student details) immediately.
     const payload = buildPersistPayload(finalProfile, saved, compareIds, recs.map((r) => r.college.id));
     payload.sessionId = sessionIdRef.current;
-    api.guest.updateSession(payload).catch(() => {});
-    onSignupReady(finalProfile, sessionIdRef.current);
+    data.guest.updateSession(payload).catch(() => {});
+    onSignupReady(finalProfile, sessionIdRef.current, recs);
   };
 
   if (loading) {

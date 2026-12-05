@@ -3,7 +3,8 @@
 // ============================================================================
 import { useEffect, useState, useCallback } from 'react';
 import { Plus, Trash2, ClipboardList } from 'lucide-react';
-import { api, type ApplicationStatus, type College } from '../lib/api';
+import { data } from '../lib/store';
+import { type ApplicationStatus, type College } from '../lib/api';
 import { Card, EmptyState, LoadingState, Badge } from './ui';
 import type { NavKey } from './Sidebar';
 
@@ -27,8 +28,8 @@ export function Applications({ onNavigate }: { onNavigate: (k: NavKey) => void }
 
   const load = useCallback(async () => {
     try {
-      const [a, c] = await Promise.all([api.applications.list(), api.colleges.catalog()]);
-      setApps(a.applications);
+      const [a, c] = await Promise.all([data.applications.list(), data.colleges.catalog()]);
+      setApps(a.applications.map((app) => ({ ...app, notes: app.notes ?? null })) as ApplicationStatus[]);
       setList(c.colleges);
     } catch {
       /* ignore */
@@ -41,16 +42,16 @@ export function Applications({ onNavigate }: { onNavigate: (k: NavKey) => void }
 
   const add = async () => {
     if (!adding) return;
-    await api.applications.create({ collegeId: adding, status: 'Interested' });
+    await data.applications.create({ collegeId: adding, status: 'Interested' });
     setAdding('');
     load();
   };
   const update = async (id: string, status: string) => {
-    await api.applications.update(id, { status });
+    await data.applications.update(id, { status });
     load();
   };
   const remove = async (id: string) => {
-    await api.applications.remove(id);
+    await data.applications.remove(id);
     load();
   };
 

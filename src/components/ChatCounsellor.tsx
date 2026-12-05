@@ -42,6 +42,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   Home,
+  Headphones,
+  X,
 } from 'lucide-react';
 import { getColleges } from '../lib/collegeService';
 import { recommend } from '../lib/recommender';
@@ -55,6 +57,7 @@ import {
   type ScorecardExtraction,
 } from '../lib/validation';
 import { buildReportCSV, reportFilename, downloadCSV } from '../lib/report';
+import { data } from '../lib/store';
 import {
   ABROAD_COUNTRIES,
   ACCOMMODATION_OPTIONS,
@@ -64,6 +67,7 @@ import {
   LEVELS,
   SERVICES,
   SCHOLARSHIPS,
+  FOOD_PREFERENCES,
   formatFees,
 } from '../data';
 import type {
@@ -93,8 +97,13 @@ const START_PROFILE: StudentProfile = {
   extractedMarks: '',
   marksVerified: false,
   accommodation: '',
+  parentJourney: false,
+  foodPreference: '',
   examName: '',
+  highestQualification: '',
+  examinationName: '',
   passingYear: '',
+  entranceExam: '',
   entranceScore: '',
   studentName: '',
   studentEmail: '',
@@ -116,6 +125,7 @@ interface ChatMsg {
     label?: string;
     submitLabel: string;
   };
+  budgetSliders?: boolean;
   results?: College[];
   recommendations?: Recommendation[];
   showActions?: 'scorecard' | 'details' | 'scholarships' | 'email';
@@ -167,6 +177,7 @@ export function ChatCounsellor({
   const [sending, setSending] = useState(false);
   const [scorecardReview, setScorecardReview] =
     useState<ScorecardExtraction | null>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const chatRef = useRef<HTMLDivElement>(null);
 
   const completedSteps = useMemo(() => {
@@ -213,16 +224,48 @@ export function ChatCounsellor({
         { label: 'India', value: 'India' },
         { label: 'Abroad', value: 'Abroad' },
         { label: 'Both', value: 'Both' },
+        { label: "I'm a parent", value: 'parent' },
       ],
     });
   };
 
   // Initial message on mount
   useEffect(() => {
-    if (messages.length === 0) {
-      junoSays(500, {
+      if (messages.length === 0) {
+        junoSays(500, {
+          role: 'juno',
+          text: "Hi, I'm Juno. Let's find your right college together. Where would you like to study — India, abroad, or both?",
+          step: 'destination',
+          chips: [
+            { label: 'India', value: 'India' },
+            { label: 'Abroad', value: 'Abroad' },
+            { label: 'Both', value: 'Both' },
+            { label: "I'm a parent", value: 'parent' },
+          ],
+        });
+      }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Talk to a Human — open a mailto deep-link to the counselling team
+  const talkToHuman = () => {
+    window.open(
+      'mailto:hello@askjuno.example?subject=I%20would%20like%20to%20talk%20to%20a%20counsellor',
+      '_blank'
+    );
+  };
+
+  // ---- Step handlers ----
+
+  // 1. Destination
+  const onDestination = (value: string) => {
+    // Parent journey — a guided flow for parents exploring for their child
+    if (value === 'parent') {
+      setProfile({ ...profile, destination: 'India', parentJourney: true });
+      push({ role: 'user', text: "I'm a parent exploring for my child" });
+      junoSays(700, {
         role: 'juno',
-        text: "Hi, I'm Juno. Let's find your right college together. Where would you like to study — India, abroad, or both?",
+        text: "Absolutely — it's great to be involved. I'll guide you through the same journey, with details relevant to a parent's perspective. Where would your child like to study — India, abroad, or both?",
         step: 'destination',
         chips: [
           { label: 'India', value: 'India' },
@@ -230,14 +273,8 @@ export function ChatCounsellor({
           { label: 'Both', value: 'Both' },
         ],
       });
+      return;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // ---- Step handlers ----
-
-  // 1. Destination
-  const onDestination = (value: string) => {
     const dest = value as Destination;
     setProfile({ ...profile, destination: dest, location: '' });
     push({ role: 'user', text: value });
@@ -319,6 +356,7 @@ export function ChatCounsellor({
         text: 'No problem — we can refine recommendations later once you have your marks. What is your approximate annual tuition budget (in INR)?',
         step: 'budget',
         chips: BUDGET_PRESETS.map((b) => ({ label: b.label, value: String(b.value) })),
+        budgetSliders: true,
         input: {
           type: 'number',
           placeholder: 'Or enter a custom amount',
@@ -433,9 +471,10 @@ export function ChatCounsellor({
     });
     junoSays(700, {
       role: 'juno',
-      text: 'Got it. What is your approximate annual tuition budget (in INR)? Pick a preset or enter a custom amount.',
+      text: 'Got it. What is your approximate annual tuition budget (in INR)? Pick a preset or adjust the sliders.',
       step: 'budget',
       chips: BUDGET_PRESETS.map((b) => ({ label: b.label, value: String(b.value) })),
+      budgetSliders: true,
       input: {
         type: 'number',
         placeholder: 'Or enter a custom amount',
@@ -469,12 +508,24 @@ export function ChatCounsellor({
     const acc = value as StudentProfile['accommodation'];
     setProfile({ ...profile, accommodation: acc, hostelBudget: '' });
     push({ role: 'user', text: value });
+    junoSays(700, {
+      role: 'juno',
+      text: 'What food preference do you have for campus dining?',
+      step: 'food',
+      chips: FOOD_PREFERENCES.map((f) => ({ label: f, value: f })),
+    });
+  };
+
+  // 7a. Food preference
+  const onFood = (value: string) => {
+    setProfile({ ...profile, foodPreference: value });
+    push({ role: 'user', text: value });
     const needsBudget = [
       'College hostel',
       'Private hostel / PG',
       'Rental accommodation',
       'Need recommendations',
-    ].includes(value);
+    ].includes(profile.accommodation);
     if (needsBudget) {
       junoSays(700, {
         role: 'juno',
@@ -748,7 +799,7 @@ export function ChatCounsellor({
     );
   };
 
-  // Generate CSV + send email via backend
+  // Generate CSV + send email via backend (store routes to API when available)
   const sendEmailReport = async (email: string) => {
     setSending(true);
     setNotice('');
@@ -759,45 +810,29 @@ export function ChatCounsellor({
     downloadCSV(reportFilename(email), csv);
 
     try {
-      const res = await fetch('/api/email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          profile: { ...profile, studentEmail: email },
-          recommendations: recs.map((r) => ({
-            ...r,
-            college: r.college,
-          })),
-          scholarships: schs,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setSending(false);
-        setNotice(
-          `Your report has been sent to ${email}. (${data.provider}${data.note ? ' — ' + data.note : ''})`
-        );
+      const res = await data.reports.email(email, true);
+      setSending(false);
+      if (res.success) {
+        const provider = (res as { provider?: string }).provider || 'email';
+        const note = (res as { note?: string }).note;
+        setNotice(`Your report has been sent to ${email}. (${provider}${note ? ' — ' + note : ''})`);
         push({ role: 'user', text: `Email: ${email}` });
         junoSays(900, {
           role: 'juno',
           text: `Your personalised admission report has been sent to ${email}, with the CSV attached. A copy has also been downloaded to your device. Best of luck with your applications!`,
         });
       } else {
-        setSending(false);
-        setNotice(
-          `Email delivery failed: ${data.error || 'the service could not confirm delivery.'} Your CSV report was still downloaded.`
-        );
+        const err = (res as { error?: string }).error || 'the service could not confirm delivery.';
+        setNotice(`Email delivery failed: ${err} Your CSV report was still downloaded.`);
         push({ role: 'user', text: `Email: ${email}` });
         junoSays(900, {
           role: 'juno',
           text: `I couldn't confirm delivery to ${email}, but your CSV report has been downloaded to your device. Please try the email again later.`,
         });
       }
-    } catch (e) {
+    } catch {
       setSending(false);
-      setNotice(
-        'Email delivery failed: the backend could not be reached. Your CSV report was still downloaded.'
-      );
+      setNotice('Email delivery failed: the backend could not be reached. Your CSV report was still downloaded.');
       push({ role: 'user', text: `Email: ${email}` });
       junoSays(900, {
         role: 'juno',
@@ -814,6 +849,7 @@ export function ChatCounsellor({
     if (msg.step === 'scorecard') return onScorecardChoice(value);
     if (msg.step === 'budget') return onBudget(value);
     if (msg.step === 'accommodation') return onAccommodation(value);
+    if (msg.step === 'food') return onFood(value);
     if (msg.step === 'email') return onEmailChoice(value);
   };
 
@@ -1006,21 +1042,62 @@ export function ChatCounsellor({
                 </form>
               )}
 
+              {/* Budget slider + toggles */}
+              {m.budgetSliders && (
+                <BudgetInput
+                  profile={profile}
+                  onSetBudget={(v) => setProfile({ ...profile, budget: v })}
+                  onSetNeedsScholarship={(v) => setProfile({ ...profile, needsScholarship: v })}
+                  onSetLoan={(v) =>
+                    setProfile({
+                      ...profile,
+                      services: v
+                        ? [...profile.services, 'loan']
+                        : profile.services.filter((sv) => sv !== 'loan'),
+                    })
+                  }
+                />
+              )}
+
               {/* Scorecard upload prompt (step 'upload') */}
               {m.step === 'upload' && (
-                <label className="flex cursor-pointer items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-4 py-1.5 text-xs font-medium text-neutral-600 hover:border-indigo-400 hover:text-indigo-600">
-                  <FileUp className="size-3.5" /> Choose scorecard file
-                  <input
-                    type="file"
-                    accept=".pdf,.png,.jpg,.jpeg"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) onFileUpload(f);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
+                <div className="space-y-3">
+                  <label className="flex cursor-pointer items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-4 py-2 text-xs font-medium text-neutral-600 hover:border-indigo-400 hover:text-indigo-600">
+                    <FileUp className="size-3.5" /> Choose scorecard file (PDF, JPG or PNG, max 5MB)
+                    <input
+                      type="file"
+                      accept=".pdf,.png,.jpg,.jpeg"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) {
+                          setPendingFile(f);
+                          onFileUpload(f);
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {pendingFile && (
+                    <div className="flex items-center gap-3 rounded-xl border border-neutral-200 bg-neutral-50 p-3">
+                      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-indigo-50 text-indigo-600">
+                        <FileUp className="size-5" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium text-neutral-800">{pendingFile.name}</div>
+                        <div className="text-xs text-neutral-400">
+                          {(pendingFile.size / 1024).toFixed(1)} KB · {pendingFile.type || 'file'}
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => setPendingFile(null)}
+                        className="text-neutral-400 hover:text-rose-600"
+                      >
+                        <X className="size-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
               )}
 
               {/* Scorecard review form (step 'review') */}
@@ -1235,6 +1312,12 @@ export function ChatCounsellor({
       {/* Footer actions */}
       <div className="flex flex-wrap gap-2">
         <button
+          onClick={talkToHuman}
+          className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-4 py-2 text-xs font-medium text-neutral-600 hover:border-indigo-400 hover:text-indigo-600"
+        >
+          <Headphones className="size-3.5" /> Talk to a Human
+        </button>
+        <button
           onClick={onShowScholarships}
           className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-4 py-2 text-xs font-medium text-neutral-600 hover:border-indigo-400 hover:text-indigo-600"
         >
@@ -1351,5 +1434,96 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       <span className="mb-1 block text-xs font-medium text-neutral-500">{label}</span>
       {children}
     </label>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Budget input: min/max sliders + scholarship / loan toggles + budget cards
+// ---------------------------------------------------------------------------
+function BudgetInput({
+  profile,
+  onSetBudget,
+  onSetNeedsScholarship,
+  onSetLoan,
+}: {
+  profile: StudentProfile;
+  onSetBudget: (v: number) => void;
+  onSetNeedsScholarship: (v: boolean) => void;
+  onSetLoan: (v: boolean) => void;
+}) {
+  const budgetVal = Number(profile.budget) || 500000;
+  const presets = BUDGET_PRESETS;
+
+  return (
+    <div className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-4">
+      {/* Budget cards */}
+      <div className="flex flex-wrap gap-2">
+        {presets.map((p) => {
+          const active = budgetVal === p.value;
+          return (
+            <button
+              key={p.value}
+              onClick={() => onSetBudget(p.value)}
+              className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                active
+                  ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
+                  : 'border-neutral-200 text-neutral-600 hover:border-indigo-300'
+              }`}
+            >
+              {p.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Min/max slider */}
+      <div>
+        <div className="mb-1 flex items-center justify-between">
+          <span className="text-xs font-medium text-neutral-500">
+            Annual tuition budget (INR)
+          </span>
+          <span className="text-xs font-semibold text-indigo-600">
+            ₹{budgetVal.toLocaleString('en-IN')}
+          </span>
+        </div>
+        <input
+          type="range"
+          min={10000}
+          max={10000000}
+          step={10000}
+          value={budgetVal}
+          onChange={(e) => onSetBudget(Number(e.target.value))}
+          className="w-full accent-indigo-600"
+        />
+        <div className="mt-0.5 flex justify-between text-[10px] text-neutral-400">
+          <span>₹10K</span>
+          <span>₹10M+</span>
+        </div>
+      </div>
+
+      {/* Toggles */}
+      <div className="flex flex-wrap gap-2">
+        <button
+          onClick={() => onSetNeedsScholarship(!profile.needsScholarship)}
+          className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+            profile.needsScholarship
+              ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+              : 'border-neutral-200 text-neutral-600 hover:border-emerald-300'
+          }`}
+        >
+          {profile.needsScholarship ? '✓' : ''} Scholarship required
+        </button>
+        <button
+          onClick={() => onSetLoan(!profile.services.includes('loan'))}
+          className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+            profile.services.includes('loan')
+              ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
+              : 'border-neutral-200 text-neutral-600 hover:border-indigo-300'
+          }`}
+        >
+          {profile.services.includes('loan') ? '✓' : ''} Education loan
+        </button>
+      </div>
+    </div>
   );
 }

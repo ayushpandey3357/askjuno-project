@@ -1,11 +1,22 @@
 // ============================================================================
 // ASK JUNO — My Colleges (saved + recommended)
 // ============================================================================
-import { useEffect, useState, useCallback } from 'react';
-import { Bookmark, Plus, X, ExternalLink, Search } from 'lucide-react';
-import { api, type College, type Recommendation } from '../lib/api';
+import { useEffect, useState, useCallback, useMemo } from 'react';
+import {
+  Bookmark,
+  Plus,
+  X,
+  ExternalLink,
+  Search,
+  ThumbsUp,
+  ThumbsDown,
+  Info,
+} from 'lucide-react';
+import { data } from '../lib/store';
+import { type College, type Recommendation } from '../lib/api';
 import { Card, EmptyState, LoadingState, Badge } from './ui';
 import type { NavKey } from './Sidebar';
+import { COLLEGES } from '../data';
 
 export function MyColleges({ onNavigate }: { onNavigate: (k: NavKey) => void }) {
   const [tab, setTab] = useState<'saved' | 'recommended'>('recommended');
@@ -14,9 +25,15 @@ export function MyColleges({ onNavigate }: { onNavigate: (k: NavKey) => void }) 
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
 
+  // Filters
+  const [filterLocation, setFilterLocation] = useState('');
+  const [filterFees, setFilterFees] = useState('all');
+  const [filterCourse, setFilterCourse] = useState('');
+  const [filterType, setFilterType] = useState('all');
+
   const load = useCallback(async () => {
     try {
-      const [s, r] = await Promise.all([api.colleges.saved(), api.colleges.recommendations()]);
+      const [s, r] = await Promise.all([data.colleges.saved(), data.colleges.recommendations()]);
       setSaved(s.saved);
       setRecs(r.recommendations);
     } catch {
@@ -31,12 +48,12 @@ export function MyColleges({ onNavigate }: { onNavigate: (k: NavKey) => void }) 
   }, [load]);
 
   const remove = async (id: string) => {
-    await api.colleges.remove(id);
+    await data.colleges.remove(id);
     setSaved((s) => s.filter((x) => x.id !== id));
   };
 
   const save = async (collegeId: string) => {
-    await api.colleges.save(collegeId);
+    await data.colleges.save(collegeId);
     setRecs((r) => r.map((x) => (x.college.id === collegeId ? { ...x, saved: true } : x)));
   };
 
@@ -49,7 +66,56 @@ export function MyColleges({ onNavigate }: { onNavigate: (k: NavKey) => void }) 
   if (loading) return <LoadingState label="Loading colleges…" />;
 
   const filteredSaved = saved.filter((s) => s.college.name.toLowerCase().includes(q.toLowerCase()));
-  const filteredRecs = recs.filter((r) => r.college.name.toLowerCase().includes(q.toLowerCase()));
+
+  // Filter recommendations by location, fees, course, type
+  const filteredRecs = useMemo(() => {
+    return recs.filter((r) => {
+      const c = r.college;
+      if (q && !c.name.toLowerCase().includes(q.toLowerCase())) return false;
+      if (filterLocation) {
+        const loc = filterLocation.toLowerCase();
+        if (
+          !c.city.toLowerCase().includes(loc) &&
+          !c.state.toLowerCase().includes(loc) &&
+          !c.country.toLowerCase().includes(loc) &&
+          !c.region.toLowerCase().includes(loc)
+        )
+          return false;
+      }
+      if (filterFees !== 'all') {
+        const fees = c.annualFees;
+        if (filterFees === 'low' && fees > 200000) return false;
+        if (filterFees === 'mid' && (fees < 200000 || fees > 800000)) return false;
+        if (filterFees === 'high' && fees < 800000) return false;
+      }
+      if (filterCourse && !c.courses.some((co) => co.toLowerCase().includes(filterCourse.toLowerCase())))
+        return false;
+      if (filterType !== 'all' && c.type !== filterType) return false;
+      return true;
+    });
+  }, [recs, q, filterLocation, filterFees, filterCourse, filterType]);
+
+  // Derive filter option lists from the college data
+  const locationOptions = useMemo(() => {
+    const set = new Set<string>();
+    COLLEGES.forEach((c) => {
+      set.add(c.country);
+      set.add(c.region);
+    });
+    return Array.from(set);
+  }, []);
+
+  const courseOptions = useMemo(() => {
+    const set = new Set<string>();
+    COLLEGES.forEach((c) => c.courses.forEach((co) => set.add(co)));
+    return Array.from(set);
+  }, []);
+
+  const typeOptions = useMemo(() => {
+    const set = new Set<string>();
+    COLLEGES.forEach((c) => set.add(c.type));
+    return Array.from(set);
+  }, []);
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
@@ -68,6 +134,38 @@ export function MyColleges({ onNavigate }: { onNavigate: (k: NavKey) => void }) 
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" className="w-40 bg-transparent text-sm outline-none" />
         </div>
       </div>
+
+      {tab === 'recommended' && (
+        <div className="flex flex-wrap gap-2">
+          <FilterSelect label="Location" value={filterLocation} options={locationOptions} onChange={setFilterLocation} />
+          <FilterSelect
+            label="Fees"
+            value={filterFees}
+            options={[
+              { label: 'All fees', value: 'all' },
+              { label: 'Low (<₹2L)', value: 'low' },
+              { label: 'Mid (₹2L–₹8L)', value: 'mid' },
+              { label: 'High (>₹8L)', value: 'high' },
+            ]}
+            onChange={setFilterFees}
+          />
+          <FilterSelect label="Course" value={filterCourse} options={courseOptions} onChange={setFilterCourse} />
+          <FilterSelect
+            label="Type"
+            value={filterType}
+            options={[{ label: 'All types', value: 'all' }, ...typeOptions.map((t) => ({ label: t, value: t }))]}
+            onChange={setFilterType}
+          />
+          {(filterLocation || filterFees !== 'all' || filterCourse || filterType !== 'all' || q) && (
+            <button
+              onClick={() => { setFilterLocation(''); setFilterFees('all'); setFilterCourse(''); setFilterType('all'); setQ(''); }}
+              className="rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-500 hover:text-rose-600"
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
+      )}
 
       {tab === 'saved' ? (
         filteredSaved.length === 0 ? (
@@ -88,6 +186,11 @@ export function MyColleges({ onNavigate }: { onNavigate: (k: NavKey) => void }) 
             action={<button onClick={() => onNavigate('counsellor')} className="rounded-full bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Start journey</button>} />
         ) : (
           <div className="space-y-3">
+            {/* Sample-data label */}
+            <div className="flex items-start gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">
+              <Info className="size-3.5 shrink-0 mt-0.5" />
+              <span>Recommendations are generated from sample college data for this demo. In production, real verified college data is used.</span>
+            </div>
             {filteredRecs.map((r) => (
               <RecRow key={r.college.id} rec={r} onSave={() => save(r.college.id)} onUnsave={() => unsave(r.college.id)} />
             ))}
@@ -95,6 +198,36 @@ export function MyColleges({ onNavigate }: { onNavigate: (k: NavKey) => void }) 
         )
       )}
     </div>
+  );
+}
+
+function FilterSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: string[] | { label: string; value: string }[];
+  onChange: (v: string) => void;
+}) {
+  const opts = options.map((o) =>
+    typeof o === 'string' ? { label: o, value: o } : o
+  );
+  return (
+    <label className="flex items-center gap-1.5 text-xs text-neutral-500">
+      <span className="font-medium">{label}:</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="rounded-lg border border-neutral-200 bg-white px-2 py-1 text-xs text-neutral-700 outline-none focus:border-indigo-400"
+      >
+        {opts.map((o) => (
+          <option key={o.value} value={o.value}>{o.label}</option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -124,6 +257,9 @@ function SavedCard({ college, onRemove, onCompare }: { college: College; onRemov
 
 function RecRow({ rec, onSave, onUnsave }: { rec: Recommendation & { saved: boolean }; onSave: () => void; onUnsave: () => void }) {
   const c = rec.college;
+  // Match percentage = fit score mapped to a percentage
+  const matchPct = rec.score;
+
   return (
     <Card className="p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -133,12 +269,25 @@ function RecRow({ rec, onSave, onUnsave }: { rec: Recommendation & { saved: bool
             <Badge tone={rec.risk === 'Safe' ? 'emerald' : rec.risk === 'Target' ? 'indigo' : 'amber'}>{rec.risk}</Badge>
           </div>
           <p className="text-xs text-neutral-500">{c.city}, {c.country} · {c.type}</p>
-          {rec.reasons.slice(0, 2).map((r, i) => <p key={i} className="mt-1 text-xs text-neutral-500">✓ {r}</p>)}
+
+          {/* Pros / cons */}
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+            {rec.reasons.slice(0, 2).map((r, i) => (
+              <p key={`p${i}`} className="flex items-start gap-1 text-xs text-emerald-700">
+                <ThumbsUp className="size-3 shrink-0 mt-0.5" /> {r}
+              </p>
+            ))}
+            {rec.gaps.slice(0, 1).map((r, i) => (
+              <p key={`g${i}`} className="flex items-start gap-1 text-xs text-amber-700">
+                <ThumbsDown className="size-3 shrink-0 mt-0.5" /> {r}
+              </p>
+            ))}
+          </div>
         </div>
         <div className="flex items-center gap-3">
           <div className="text-right">
-            <div className="text-lg font-semibold text-indigo-600">{rec.score}</div>
-            <div className="text-[10px] text-neutral-400">fit score</div>
+            <div className="text-lg font-semibold text-indigo-600">{matchPct}%</div>
+            <div className="text-[10px] text-neutral-400">match</div>
           </div>
           {rec.saved ? (
             <button onClick={onUnsave} className="rounded-full border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-600 hover:text-rose-600">Saved ✓</button>

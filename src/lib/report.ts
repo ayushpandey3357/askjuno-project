@@ -15,6 +15,7 @@ import type {
   Recommendation,
   Scholarship,
   StudentProfile,
+  Loan,
 } from '../types';
 import { feeInINR } from '../data';
 
@@ -205,6 +206,24 @@ export function reportFilename(email?: string): string {
 }
 
 /**
+ * Trigger a browser download of a base64-encoded PDF.
+ */
+export function downloadPDF(filename: string, base64: string): void {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const blob = new Blob([bytes], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/**
  * Trigger a browser download of the CSV content.
  */
 export function downloadCSV(filename: string, csv: string): void {
@@ -218,4 +237,180 @@ export function downloadCSV(filename: string, csv: string): void {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+// ============================================================================
+// Client-side PDF report (jsPDF)
+// ============================================================================
+//
+// Generates a branded, multi-section A4 PDF report entirely in the browser —
+// no backend required. Used by the standalone (frontend-only) export path.
+// ============================================================================
+
+function fmtINR(v: number | '' | undefined): string {
+  if (v === '' || v == null || Number.isNaN(Number(v))) return '—';
+  return `₹${Number(v).toLocaleString('en-IN')}`;
+}
+
+/**
+ * Build a personalised admission report as a base64 PDF string (for download
+ * or WhatsApp attachment in the standalone demo).
+ */
+export async function buildClientPDF(
+  profile: StudentProfile,
+  recommendations: Recommendation[],
+  scholarships: Scholarship[],
+  loans: Loan[] = []
+): Promise<string> {
+  // jsPDF is large — load it lazily so it doesn't bloat the main bundle.
+  const { jsPDF } = await import('jspdf');
+  const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = 40;
+  const contentW = pageW - margin * 2;
+  let y = margin;
+
+  const ensureSpace = (need: number) => {
+    if (y + need > pageH - margin) {
+      doc.addPage();
+      y = margin;
+    }
+  };
+
+  const sectionTitle = (title: string) => {
+    ensureSpace(40);
+    doc.setFillColor(99, 102, 241);
+    doc.rect(margin, y, contentW, 22, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text(title, margin + 10, y + 15);
+    y += 34;
+    doc.setTextColor(30, 30, 30);
+  };
+
+  const kv = (label: string, value: string) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.setTextColor(110, 110, 110);
+    doc.text(label, margin, y);
+    doc.setTextColor(20, 20, 20);
+    doc.text(value, margin + 150, y);
+    y += 18;
+  };
+
+  // ---- Header ----
+  doc.setFillColor(99, 102, 241);
+  doc.rect(0, 0, pageW, 70, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(22);
+  doc.text('ASK JUNO', margin, 40);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  doc.text('Personalised College Admission Report', margin, 58);
+  y = 90;
+
+  // ---- Student profile ----
+  sectionTitle('Student Profile');
+  kv('Name', profile.studentName || '—');
+  kv('Email', profile.studentEmail || '—');
+  kv('Destination', profile.destination || '—');
+  kv('Location', profile.location || 'Open to suggestions');
+  kv('Programme', profile.level || '—');
+  kv('Course', profile.course || '—');
+
+  // ---- Academic details ----
+  sectionTitle('Academic Details');
+  kv('Examination', profile.examName || '—');
+  kv('Marks / Percentage', profile.marks ? `${profile.marks}%` : '—');
+  kv('Passing year', profile.passingYear || '—');
+  kv('Entrance score', profile.entranceScore ? `${profile.entranceScore}%` : '—');
+
+  // ---- Preferences ----
+  sectionTitle('Budget & Accommodation');
+  kv('Annual tuition budget', fmtINR(profile.budget));
+  kv('Accommodation', profile.accommodation || '—');
+  kv('Monthly stay budget', fmtINR(profile.hostelBudget));
+
+  // ---- College recommendations ----
+  sectionTitle('Recommended Colleges');
+  for (const rec of recommendations) {
+    const c = rec.college;
+    ensureSpace(90);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text(`${c.name}  (${rec.risk} · ${rec.score})`, margin, y);
+    y += 16;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(80, 80, 80);
+    doc.text(`${c.city}, ${c.country} · ${c.courses.join(', ')}`, margin, y);
+    y += 14;
+    doc.text(`Fees: ${fmtINR(feeInINR(c))} · ${c.admission}`, margin, y);
+    y += 14;
+    doc.text(`Placement: ${c.placements}`, margin, y);
+    y += 14;
+    doc.setTextColor(20, 20, 20);
+    y += 6;
+  }
+  if (recommendations.length === 0) {
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(10);
+    doc.setTextColor(120, 120, 120);
+    doc.text('No recommendations were generated for the current preferences.', margin, y);
+    y += 16;
+  }
+
+  // ---- Scholarships ----
+  sectionTitle('Scholarships');
+  for (const s of scholarships) {
+    ensureSpace(48);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.text(s.name, margin, y);
+    y += 14;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(80, 80, 80);
+    doc.text(`${s.amount} · due ${s.deadline}`, margin, y);
+    y += 13;
+    doc.text(s.eligibility, margin, y);
+    y += 8;
+    doc.setTextColor(20, 20, 20);
+  }
+
+  // ---- Loans ----
+  if (loans.length) {
+    sectionTitle('Education Loans');
+    for (const l of loans) {
+      ensureSpace(48);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.text(l.name, margin, y);
+      y += 14;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(80, 80, 80);
+      doc.text(`${l.bank} · ${l.amount} · ${l.interest} · ${l.tenure}`, margin, y);
+      y += 13;
+      doc.text(l.eligibility, margin, y);
+      y += 8;
+      doc.setTextColor(20, 20, 20);
+    }
+  }
+
+  // ---- Footer note ----
+  ensureSpace(40);
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(8);
+  doc.setTextColor(140, 140, 140);
+  doc.text(
+    'Generated by ASK JUNO · Recommendations are estimates based on the data provided and are not admission guarantees.',
+    margin,
+    y
+  );
+
+  return doc.output('datauristring').split(',')[1];
 }

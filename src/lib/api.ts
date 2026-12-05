@@ -225,6 +225,39 @@ export const api = {
       }>('POST', '/reports/generate', email ? { email } : undefined),
     history: () =>
       request<{ success: boolean; reports: { filename: string; to: string; createdAt: string }[] }>('GET', '/reports/history'),
+    // Email (CSV) delivery — requires explicit consent.
+    email: (email: string, consent: boolean) =>
+      request<{
+        success: boolean;
+        messageId?: string;
+        provider?: string;
+        note?: string;
+        csv?: string;
+        filename?: string;
+        error?: string;
+      }>('POST', '/reports/email', { email, consent }),
+    // WhatsApp (PDF) delivery — requires explicit consent + valid phone.
+    whatsapp: (phone: string, consent: boolean) =>
+      request<{
+        success: boolean;
+        delivered?: boolean;
+        available?: boolean;
+        provider?: string;
+        messageId?: string;
+        note?: string;
+        pdf?: string;
+        filename?: string;
+        error?: string;
+      }>('POST', '/reports/whatsapp', { phone, consent }),
+    // Generate a PDF report for direct download.
+    pdf: () =>
+      request<{ success: boolean; pdf: string; filename: string; error?: string }>('POST', '/reports/pdf'),
+    // List persisted report delivery records.
+    list: () => request<{ success: boolean; reports: ReportRecord[] }>('GET', '/reports'),
+  },
+
+  whatsapp: {
+    status: () => request<{ success: boolean; available: boolean }>('GET', '/whatsapp/status'),
   },
 };
 
@@ -330,6 +363,21 @@ export interface GuestSessionData {
   expiresAt: string;
   createdAt: string;
   updatedAt: string;
+}
+
+// Report delivery record (persisted on the backend).
+export interface ReportRecord {
+  id: string;
+  user_id: string;
+  channel: string;
+  format: string;
+  recipient: string;
+  subject: string | null;
+  status: string;
+  provider: string | null;
+  messageId: string | null;
+  note: string | null;
+  createdAt: string;
 }
 
 // Re-export domain types used across the app.

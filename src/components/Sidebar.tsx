@@ -10,9 +10,13 @@ import {
   GraduationCap,
   ClipboardList,
   FileText,
+  FileDown,
   Settings,
   LogOut,
   Sparkles,
+  Route,
+  ClipboardCheck,
+  Banknote,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 
@@ -25,7 +29,11 @@ export type NavKey =
   | 'scholarships'
   | 'applications'
   | 'documents'
-  | 'settings';
+  | 'reports'
+  | 'settings'
+  | 'journey'
+  | 'exams'
+  | 'loans';
 
 interface NavItem {
   key: NavKey;
@@ -36,12 +44,16 @@ interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { key: 'dashboard', label: 'Overview', icon: LayoutDashboard },
   { key: 'counsellor', label: 'AI Counsellor', icon: MessageSquare },
+  { key: 'journey', label: 'My Admission Journey', icon: Route },
   { key: 'profile', label: 'My Profile', icon: UserCircle2 },
+  { key: 'exams', label: 'Exam Details', icon: ClipboardCheck },
   { key: 'colleges', label: 'My Colleges', icon: Bookmark },
   { key: 'compare', label: 'College Comparison', icon: GitCompare },
-  { key: 'scholarships', label: 'Scholarships & Loans', icon: GraduationCap },
+  { key: 'scholarships', label: 'Scholarships', icon: GraduationCap },
+  { key: 'loans', label: 'Education Loans', icon: Banknote },
   { key: 'applications', label: 'Application Tracker', icon: ClipboardList },
   { key: 'documents', label: 'My Documents', icon: FileText },
+  { key: 'reports', label: 'Download Reports', icon: FileDown },
   { key: 'settings', label: 'Settings', icon: Settings },
 ];
 

@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { Mail, Lock, User, ArrowLeft, Sparkles } from 'lucide-react';
 import { useAuth } from '../lib/auth';
-import { api } from '../lib/api';
+import { data } from '../lib/store';
 import { Button } from './ui';
 
 type Mode = 'login' | 'register' | 'forgot' | 'reset';
@@ -198,7 +198,7 @@ function ForgotForm({ onSwitch }: { onSwitch: (m: Mode) => void }) {
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await api.auth.forgotPassword(email);
+      const res = await data.auth.forgotPassword(email);
       setMessage(res.message || 'If an account exists, a reset link has been sent.');
       if (res.resetToken) {
         onSwitch('reset');
@@ -241,7 +241,7 @@ function ResetForm({ onSwitch }: { onSwitch: (m: Mode) => void }) {
     e.preventDefault();
     setError('');
     try {
-      const res = await api.auth.resetPassword(token, password);
+      const res = await data.auth.resetPassword(token, password);
       if (res.success) setDone(true);
       else setError(res.message || 'Reset failed.');
     } catch (err) {

@@ -55,6 +55,15 @@ export const SCHOLARSHIP_SEED = [
 ];
 
 // ---------------------------------------------------------------------------
+// Education loan catalogue (shown alongside scholarships)
+// ---------------------------------------------------------------------------
+export const LOANS_SEED = [
+  { name: 'SBI Student Loan Scheme', bank: 'State Bank of India', amount: 'Up to ₹50 Lakh', interest: '8.55% – 10.15% p.a.', tenure: 'Up to 15 years', eligibility: 'Indian students; co-applicant (parent/guardian) required', link: 'https://www.sbi.co.in', verified: true },
+  { name: 'PNB Education Loan', bank: 'Punjab National Bank', amount: 'Up to ₹20 Lakh (India) / ₹100 Lakh (abroad)', interest: '8.95% – 10.45% p.a.', tenure: 'Up to 12 years', eligibility: 'Indian students; secured/unsecured options', link: 'https://www.pnb.co.in', verified: true },
+  { name: 'International Student Loan', bank: 'Global Lender Network', amount: 'Up to full cost of attendance', interest: '9.0% – 13.0% p.a.', tenure: 'Up to 20 years', eligibility: 'International students with a co-signer or collateral', link: 'https://example.com/intl-student-loan', verified: false },
+];
+
+// ---------------------------------------------------------------------------
 // Recommendation engine (mirrors src/lib/recommender.ts)
 // ---------------------------------------------------------------------------
 function categoriseRisk(college, level, marks) {

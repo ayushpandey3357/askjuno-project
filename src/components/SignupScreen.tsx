@@ -8,7 +8,8 @@
 // ============================================================================
 import { useState } from 'react';
 import { Mail, Lock, User, Phone, ShieldCheck, Sparkles, AlertTriangle } from 'lucide-react';
-import { api, setToken } from '../lib/api';
+import { data } from '../lib/store';
+import { setToken } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { Button } from './ui';
 import type { StudentProfile } from '../types';
@@ -45,6 +46,9 @@ export function SignupScreen({
   // Merge state after login.
   const [showMerge, setShowMerge] = useState(false);
   const [merging, setMerging] = useState(false);
+  // Guest migration dialog on signup.
+  const [showMigration, setShowMigration] = useState(true);
+  const [importing, setImporting] = useState(false);
 
   const submitSignup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -57,7 +61,7 @@ export function SignupScreen({
 
     setLoading(true);
     try {
-      const res = await api.guest.signup({ sessionId, fullName: fullName.trim(), email: email.trim(), password });
+      const res = await data.guest.signup({ sessionId, fullName: fullName.trim(), email: email.trim(), password });
       if (res.success && res.token && res.user) {
         setToken(res.token);
         setUser(res.user);
@@ -91,7 +95,7 @@ export function SignupScreen({
   const doMerge = async () => {
     setMerging(true);
     try {
-      await api.guest.merge(sessionId);
+      await data.guest.merge(sessionId);
       localStorage.removeItem('askjuno_guest_session');
       setShowMerge(false);
       onLoggedIn();
@@ -102,7 +106,7 @@ export function SignupScreen({
   };
 
   const discardGuest = () => {
-    api.guest.deleteSession(sessionId).catch(() => {});
+    data.guest.deleteSession(sessionId).catch(() => {});
     localStorage.removeItem('askjuno_guest_session');
     setShowMerge(false);
     onLoggedIn();
@@ -120,6 +124,50 @@ export function SignupScreen({
           Create your free ASK JUNO account to save your admission profile, track your shortlisted colleges and access your personalised student dashboard anytime.
         </p>
       </div>
+
+      {/* Guest migration dialog */}
+      {showMigration && (
+        <div className="mb-5 rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 to-violet-50 p-5">
+          <div className="flex items-start gap-3">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-indigo-600 text-white">
+              <Sparkles className="size-5" />
+            </div>
+            <div className="flex-1">
+              <h3 className="font-semibold text-neutral-800">Save your admission journey</h3>
+              <p className="mt-1 text-sm leading-relaxed text-neutral-600">
+                Would you like to save your previous admission journey to your account? This imports your preferences, recommendations and saved colleges so they're available after signup.
+              </p>
+              <div className="mt-4 flex gap-2">
+                <button
+                  onClick={async () => {
+                    setImporting(true);
+                    try {
+                      await data.guest.merge(sessionId);
+                    } catch {
+                      /* ignore — proceed anyway */
+                    }
+                    setImporting(false);
+                    setShowMigration(false);
+                  }}
+                  disabled={importing}
+                  className="rounded-full bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {importing ? 'Importing…' : 'Import Journey'}
+                </button>
+                <button
+                  onClick={() => {
+                    data.guest.deleteSession(sessionId).catch(() => {});
+                    setShowMigration(false);
+                  }}
+                  className="rounded-full border border-neutral-300 bg-white px-4 py-2 text-sm font-medium text-neutral-600 hover:border-indigo-400 hover:text-indigo-600"
+                >
+                  Start Fresh
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Mode toggle */}
       <div className="mb-5 flex rounded-full bg-neutral-100 p-0.5">

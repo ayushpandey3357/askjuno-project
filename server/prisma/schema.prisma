@@ -2,10 +2,14 @@
 // ASK JUNO — Prisma schema
 // ============================================================================
 //
-// Relational database for the student admission platform. Uses SQLite for the
-// runnable development environment (PostgreSQL is not available in this
-// sandbox). The schema is PostgreSQL-compatible: switching to production
-// PostgreSQL is a one-line `provider` change + DATABASE_URL (see README).
+// Relational database for the student admission platform.
+//
+// Datasource: **PostgreSQL** (production, deployed on Vercel with Prisma
+// Postgres). The local development environment uses a Prisma-compatible
+// client backed by Node's built-in `node:sqlite` (server/prisma-shim.js),
+// selected automatically by server/db.js when DATABASE_URL is a SQLite file
+// URL. The schema itself is provider-agnostic; only the `provider` line below
+// differs between local (sqlite) and production (postgresql).
 //
 // Tables:
 //   users              — student accounts
@@ -18,7 +22,9 @@
 //   student_scholarships — scholarships a student is tracking
 //   admission_progress — journey progress (current step, completed steps)
 //   applications       — application tracker (status per college)
+//   reports            — report delivery records (channel, format, status)
 //   auth_tokens        — email verification / password-reset tokens
+//   guest_sessions     — guest-first onboarding sessions
 // ============================================================================
 
 generator client {
@@ -26,7 +32,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -54,6 +60,28 @@ model User {
   authTokens       AuthToken[]
 
   @@index([email])
+}
+
+// ---------------------------------------------------------------------------
+// Generated reports + delivery status
+// ---------------------------------------------------------------------------
+model Report {
+  id         String   @id @default(cuid())
+  user_id    String
+  channel    String   // "email" | "whatsapp" | "download"
+  format     String   // "csv" | "pdf"
+  recipient  String
+  subject    String?
+  status     String   @default("pending") // "pending" | "sent" | "failed"
+  provider   String?
+  messageId  String?
+  note       String?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([status])
 }
 
 // ---------------------------------------------------------------------------
