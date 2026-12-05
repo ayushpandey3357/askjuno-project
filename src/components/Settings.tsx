@@ -5,8 +5,8 @@ import { LogOut, Shield, CheckCircle2, XCircle } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { Card, Button } from './ui';
 
-export function Settings() {
-  const { user, logout } = useAuth();
+export function Settings({ onLogout }: { onLogout: () => void }) {
+  const { user } = useAuth();
   return (
     <div className="mx-auto max-w-2xl space-y-5">
       <div>
@@ -60,7 +60,7 @@ export function Settings() {
       </Card>
 
       <div className="flex justify-end">
-        <Button variant="secondary" onClick={logout} className="text-rose-600 hover:text-rose-700">
+        <Button variant="secondary" onClick={onLogout} className="text-rose-600 hover:text-rose-700">
           <LogOut className="size-4" /> Log out
         </Button>
       </div>

@@ -8,7 +8,7 @@
 // ============================================================================
 import { useState } from 'react';
 import { AuthProvider, useAuth } from './lib/auth';
-import { Sidebar, type NavKey } from './components/Sidebar';
+import { MobileNav, NAV_ITEMS, Sidebar, type NavKey } from './components/Sidebar';
 import { Landing } from './components/Landing';
 import { JourneyFlow } from './components/JourneyFlow';
 import { GuestCounsellor } from './components/GuestCounsellor';
@@ -28,10 +28,18 @@ type GuestView = 'landing' | 'flow' | 'guest' | 'signup';
 type View = GuestView | NavKey;
 
 function AppShell() {
-  const { user, loading, logout } = useAuth();
+  const { user, loading, logout, authError, refresh } = useAuth();
   const [view, setView] = useState<View>('landing');
   const [signupProfile, setSignupProfile] = useState<StudentProfile | null>(null);
   const [signupSessionId, setSignupSessionId] = useState<string>('');
+  const guestSignupPending = !!user && view === 'signup';
+
+  const handleLogout = () => {
+    logout();
+    setSignupProfile(null);
+    setSignupSessionId('');
+    setView('landing');
+  };
 
   if (loading) {
     return (
@@ -44,22 +52,26 @@ function AppShell() {
   }
 
   // ---- Logged-in: sidebar + dashboard screens ----
-  if (user) {
+  if (user && !guestSignupPending) {
     const navigate = (k: NavKey) => setView(k);
+    const activeView = NAV_ITEMS.some((item) => item.key === view)
+      ? view as NavKey
+      : 'dashboard';
     return (
-      <div className="flex h-full bg-[#f6f5f2]">
-        <Sidebar active={view as NavKey} onNavigate={navigate} onLogout={logout} userName={user.fullName} />
-        <main className="flex-1 overflow-y-auto">
-          <div className="min-h-full p-6 lg:p-8">
-            {view === 'dashboard' && <Dashboard onNavigate={navigate} />}
-            {view === 'counsellor' && <Counsellor onNavigate={navigate} />}
-            {view === 'profile' && <Profile />}
-            {view === 'colleges' && <MyColleges onNavigate={navigate} />}
-            {view === 'compare' && <Compare onNavigate={navigate} />}
-            {view === 'scholarships' && <ScholarshipsScreen />}
-            {view === 'applications' && <Applications onNavigate={navigate} />}
-            {view === 'documents' && <Documents />}
-            {view === 'settings' && <Settings />}
+      <div className="flex min-h-full bg-[#f6f5f2] md:h-full">
+        <Sidebar active={activeView} onNavigate={navigate} onLogout={handleLogout} userName={user.fullName} />
+        <main className="min-w-0 flex-1 overflow-y-auto">
+          <MobileNav active={activeView} onNavigate={navigate} />
+          <div className="min-h-full p-4 sm:p-6 lg:p-8">
+            {activeView === 'dashboard' && <Dashboard onNavigate={navigate} />}
+            {activeView === 'counsellor' && <Counsellor onNavigate={navigate} />}
+            {activeView === 'profile' && <Profile />}
+            {activeView === 'colleges' && <MyColleges onNavigate={navigate} />}
+            {activeView === 'compare' && <Compare onNavigate={navigate} />}
+            {activeView === 'scholarships' && <ScholarshipsScreen />}
+            {activeView === 'applications' && <Applications onNavigate={navigate} />}
+            {activeView === 'documents' && <Documents />}
+            {activeView === 'settings' && <Settings onLogout={handleLogout} />}
           </div>
         </main>
       </div>
@@ -85,21 +97,30 @@ function AppShell() {
     <div className="min-h-full bg-[#f6f5f2]">
       <header className="border-b border-neutral-200 bg-white/80 backdrop-blur sticky top-0 z-10">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-3.5">
-          <button onClick={() => setView('landing')} className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5">
             <div className="grid h-8 w-8 place-items-center rounded-full bg-indigo-600 font-serif text-base text-white">J</div>
             <div className="text-left">
               <h1 className="font-serif text-base font-semibold leading-none">Ask Juno</h1>
               <p className="text-[11px] text-neutral-500">AI admission guidance</p>
             </div>
-          </button>
-          <button
-            onClick={startFlow}
-            className="rounded-full bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
-          >
-            Start journey
-          </button>
+          </div>
+          {!guestSignupPending && (
+            <button
+              onClick={startFlow}
+              className="rounded-full bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
+            >
+              Start journey
+            </button>
+          )}
         </div>
       </header>
+
+      {authError && (
+        <div role="alert" className="mx-auto mt-4 flex max-w-5xl items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <span>{authError}</span>
+          <button onClick={() => void refresh()} className="shrink-0 font-semibold underline">Retry</button>
+        </div>
+      )}
 
       <main className="mx-auto w-full max-w-5xl px-5 py-6">
         {view === 'landing' && <Landing onStart={startFlow} />}

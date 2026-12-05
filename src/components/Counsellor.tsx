@@ -14,6 +14,7 @@ import { useAuth } from '../lib/auth';
 import { Card, Button } from './ui';
 import type { StudentProfile } from '../types';
 import type { NavKey } from './Sidebar';
+import { getCompletedJourneySteps, getNextJourneyStep } from '../lib/journey';
 
 function emptyProfile(): StudentProfile {
   return {
@@ -85,29 +86,12 @@ async function persistProfile(profile: StudentProfile) {
 
 // Compute the journey's completed-steps string from the profile.
 function completedStepsFor(profile: StudentProfile): string {
-  const done: string[] = [];
-  if (profile.destination) done.push('destination');
-  if (profile.location) done.push('location');
-  if (profile.level) done.push('programme');
-  if (profile.course) done.push('course');
-  if (profile.marks || profile.marksUploaded || profile.examName) done.push('scorecard');
-  if (profile.budget) done.push('budget');
-  if (profile.accommodation) done.push('accommodation');
-  if (profile.services.length > 0) done.push('services');
-  return done.join(',');
+  return getCompletedJourneySteps(profile).join(',');
 }
 
 // The chat's internal step labels → backend step keys.
 function nextStepKey(profile: StudentProfile): string {
-  if (!profile.destination) return 'destination';
-  if (!profile.location) return 'location';
-  if (!profile.level) return 'programme';
-  if (!profile.course) return 'course';
-  if (!(profile.marks || profile.marksUploaded || profile.examName)) return 'scorecard';
-  if (!profile.budget) return 'budget';
-  if (!profile.accommodation) return 'accommodation';
-  if (profile.services.length === 0) return 'services';
-  return 'colleges';
+  return getNextJourneyStep(profile);
 }
 
 export function Counsellor({ onNavigate }: { onNavigate: (k: NavKey) => void }) {

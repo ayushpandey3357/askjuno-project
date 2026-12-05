@@ -13,11 +13,12 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { api, setToken, getTokenValue, type AuthUser } from './api';
+import { api, ApiError, setToken, getTokenValue, type AuthUser } from './api';
 
 interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
+  authError: string;
   login: (email: string, password: string) => Promise<void>;
   register: (fullName: string, email: string, password: string) => Promise<AuthUser>;
   logout: () => void;
@@ -30,10 +31,12 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState('');
 
   const refresh = useCallback(async () => {
     if (!getTokenValue()) {
       setUser(null);
+      setAuthError('');
       setLoading(false);
       return;
     }
@@ -41,13 +44,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const res = await api.auth.me();
       if (res.success && res.user) {
         setUser(res.user);
+        setAuthError('');
       } else {
         setUser(null);
         setToken(null);
+        setAuthError('');
       }
-    } catch {
+    } catch (error) {
       setUser(null);
-      setToken(null);
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+        setToken(null);
+        setAuthError('');
+      } else {
+        setAuthError('Could not verify your saved session. Check your connection and retry.');
+      }
     }
     setLoading(false);
   }, []);
@@ -61,6 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!res.success || !res.token) throw new Error(res.error || 'Login failed.');
     setToken(res.token);
     if (res.user) setUser(res.user);
+    setAuthError('');
   }, []);
 
   const register = useCallback(async (fullName: string, email: string, password: string) => {
@@ -68,6 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!res.success || !res.token) throw new Error(res.error || 'Registration failed.');
     setToken(res.token);
     if (res.user) setUser(res.user);
+    setAuthError('');
     return res.user as AuthUser;
   }, []);
 
@@ -75,10 +87,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     api.auth.logout().catch(() => {});
     setToken(null);
     setUser(null);
+    setAuthError('');
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refresh, setUser }}>
+    <AuthContext.Provider value={{ user, loading, authError, login, register, logout, refresh, setUser }}>
       {children}
     </AuthContext.Provider>
   );

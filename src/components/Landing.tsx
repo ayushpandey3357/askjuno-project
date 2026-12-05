@@ -33,7 +33,7 @@ export function Landing({ onStart }: { onStart: () => void }) {
             <Sparkles className="size-4" />
             Start chatting <ArrowRight className="size-4" />
           </Button>
-          <Button variant="secondary">Explore colleges</Button>
+          <Button variant="secondary" onClick={onStart}>Explore with Juno</Button>
         </div>
       </section>
 

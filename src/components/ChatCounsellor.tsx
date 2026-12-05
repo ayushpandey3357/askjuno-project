@@ -75,6 +75,9 @@ import type {
   StudentProfile,
 } from '../types';
 import { Badge, Card } from './ui';
+import { VoiceAssistant } from './VoiceAssistant';
+import { matchSpokenChoice, matchSpokenChoices } from '../lib/voice';
+import { getNextJourneyStep } from '../lib/journey';
 
 const OPEN_TO_SUGGESTIONS = 'Open to suggestions';
 
@@ -136,6 +139,92 @@ const JOURNEY_STEPS = [
   'Student Details',
 ];
 
+function locationPrompt(destination: Destination): Pick<ChatMsg, 'text' | 'step' | 'chips'> {
+  const chips = destination === 'India'
+    ? [...INDIA_REGIONS.map((r) => ({ label: r, value: r })), { label: 'Open to suggestions', value: OPEN_TO_SUGGESTIONS }]
+    : destination === 'Abroad'
+      ? [...ABROAD_COUNTRIES.filter((c) => c !== 'Other').map((c) => ({ label: c, value: c })), { label: 'Open to suggestions', value: OPEN_TO_SUGGESTIONS }]
+      : [
+          ...INDIA_REGIONS.map((r) => ({ label: r, value: r })),
+          ...ABROAD_COUNTRIES.filter((c) => c !== 'Other').map((c) => ({ label: c, value: c })),
+          { label: 'Open to suggestions', value: OPEN_TO_SUGGESTIONS },
+        ];
+  const text = destination === 'India'
+    ? 'India — which region, state, or city? (or stay open to suggestions)'
+    : destination === 'Abroad'
+      ? 'Abroad — which country are you leaning towards? (or stay open to suggestions)'
+      : 'Both — pick a region or country to start, or stay open to suggestions.';
+  return { text, step: 'location', chips };
+}
+
+function openingMessage(profile: StudentProfile): Omit<ChatMsg, 'id'> {
+  switch (getNextJourneyStep(profile)) {
+    case 'destination':
+      return {
+        role: 'juno',
+        text: "Hi, I'm Juno. Let's find your right college together. Where would you like to study — India, abroad, or both?",
+        step: 'destination',
+        chips: ['India', 'Abroad', 'Both'].map((value) => ({ label: value, value })),
+      };
+    case 'location':
+      return { role: 'juno', ...locationPrompt(profile.destination as Destination) };
+    case 'programme':
+      return {
+        role: 'juno',
+        text: 'Great. Which programme level are you aiming for?',
+        step: 'programme',
+        chips: LEVELS.map((value) => ({ label: value, value })),
+      };
+    case 'course':
+      return {
+        role: 'juno',
+        text: `Nice. Which course or subject within ${profile.level} interests you?`,
+        step: 'course',
+        chips: COURSES.map((value) => ({ label: value, value })),
+      };
+    case 'scorecard':
+      return {
+        role: 'juno',
+        text: 'Before we look at budgets, let me capture your academic details. You can enter your marks manually, upload a scorecard, or skip this step.',
+        step: 'scorecard',
+        chips: [
+          { label: 'Enter marks manually', value: 'manual' },
+          { label: 'Upload scorecard', value: 'upload' },
+          { label: 'Skip for now', value: 'skip' },
+        ],
+      };
+    case 'budget':
+      return {
+        role: 'juno',
+        text: 'What is your approximate annual tuition budget (in INR)?',
+        step: 'budget',
+        chips: BUDGET_PRESETS.map((budget) => ({ label: budget.label, value: String(budget.value) })),
+        input: { type: 'number', placeholder: 'Enter your annual tuition budget', submitLabel: 'Continue' },
+      };
+    case 'accommodation':
+      return {
+        role: 'juno',
+        text: 'What kind of accommodation would you prefer?',
+        step: 'accommodation',
+        chips: ACCOMMODATION_OPTIONS.map((value) => ({ label: value, value })),
+      };
+    case 'services':
+      return {
+        role: 'juno',
+        text: 'Almost there. Which additional supports would be useful? Select any that apply.',
+        step: 'services',
+        multi: true,
+        chips: SERVICES.map((service) => ({ label: service.label, value: service.value, hint: service.hint })),
+      };
+    case 'colleges':
+      return {
+        role: 'juno',
+        text: 'Your preferences are complete. I’ll refresh your college recommendations now.',
+        step: 'colleges',
+      };
+  }
+}
+
 export function ChatCounsellor({
   profile,
   setProfile,
@@ -147,6 +236,8 @@ export function ChatCounsellor({
   mode = 'auth',
   onComplete,
   onRecommendationsReady,
+  onReset,
+  deferInitialRecommendations = false,
 }: {
   profile: StudentProfile;
   setProfile: (p: StudentProfile) => void;
@@ -158,6 +249,8 @@ export function ChatCounsellor({
   mode?: 'guest' | 'auth';
   onComplete?: (profile: StudentProfile) => void;
   onRecommendationsReady?: (recs: Recommendation[]) => void;
+  onReset?: () => void;
+  deferInitialRecommendations?: boolean;
 }) {
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [typing, setTyping] = useState(false);
@@ -168,6 +261,7 @@ export function ChatCounsellor({
   const [scorecardReview, setScorecardReview] =
     useState<ScorecardExtraction | null>(null);
   const chatRef = useRef<HTMLDivElement>(null);
+  const answerTranscriptRef = useRef<string | null>(null);
 
   const completedSteps = useMemo(() => {
     const done: string[] = [];
@@ -188,18 +282,25 @@ export function ChatCounsellor({
     if (chatRef.current) chatRef.current.scrollTop = chatRef.current.scrollHeight;
   }, [messages, typing]);
 
-  const push = (msg: Omit<ChatMsg, 'id'>) =>
-    setMessages((m) => [...m, { ...msg, id: mid++ }]);
+  const push = (msg: Omit<ChatMsg, 'id'>) => {
+    const text = msg.role === 'user' && answerTranscriptRef.current
+      ? answerTranscriptRef.current
+      : msg.text;
+    if (msg.role === 'user') answerTranscriptRef.current = null;
+    setMessages((m) => [...m, { ...msg, text, id: mid++ }]);
+  };
 
-  const junoSays = (delay: number, msg: Omit<ChatMsg, 'id'>) => {
+  const junoSays = (delay: number, msg: Omit<ChatMsg, 'id'>, onShown?: () => void) => {
     setTyping(true);
-    window.setTimeout(() => {
+    return window.setTimeout(() => {
       setTyping(false);
       push(msg);
+      onShown?.();
     }, delay);
   };
 
   const resetChat = () => {
+    onReset?.();
     setProfile({ ...START_PROFILE });
     setMessages([]);
     setError('');
@@ -217,23 +318,6 @@ export function ChatCounsellor({
     });
   };
 
-  // Initial message on mount
-  useEffect(() => {
-    if (messages.length === 0) {
-      junoSays(500, {
-        role: 'juno',
-        text: "Hi, I'm Juno. Let's find your right college together. Where would you like to study — India, abroad, or both?",
-        step: 'destination',
-        chips: [
-          { label: 'India', value: 'India' },
-          { label: 'Abroad', value: 'Abroad' },
-          { label: 'Both', value: 'Both' },
-        ],
-      });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   // ---- Step handlers ----
 
   // 1. Destination
@@ -241,32 +325,7 @@ export function ChatCounsellor({
     const dest = value as Destination;
     setProfile({ ...profile, destination: dest, location: '' });
     push({ role: 'user', text: value });
-    const q =
-      dest === 'India'
-        ? 'India — which region, state, or city? (or stay open to suggestions)'
-        : dest === 'Abroad'
-        ? 'Abroad — which country are you leaning towards? (or stay open to suggestions)'
-        : 'Both — pick a region or country to start, or stay open to suggestions.';
-    const chips =
-      dest === 'India'
-        ? [...INDIA_REGIONS.map((r) => ({ label: r, value: r })), { label: 'Open to suggestions', value: OPEN_TO_SUGGESTIONS }]
-        : dest === 'Abroad'
-        ? [
-            ...ABROAD_COUNTRIES.filter((c) => c !== 'Other').map((c) => ({
-              label: c,
-              value: c,
-            })),
-            { label: 'Open to suggestions', value: OPEN_TO_SUGGESTIONS },
-          ]
-        : [
-            ...INDIA_REGIONS.map((r) => ({ label: r, value: r })),
-            ...ABROAD_COUNTRIES.filter((c) => c !== 'Other').map((c) => ({
-              label: c,
-              value: c,
-            })),
-            { label: 'Open to suggestions', value: OPEN_TO_SUGGESTIONS },
-          ];
-    junoSays(700, { role: 'juno', text: q, step: 'location', chips });
+    junoSays(700, { role: 'juno', ...locationPrompt(dest) });
   };
 
   // 2. Location
@@ -524,8 +583,10 @@ export function ChatCounsellor({
     setProfile({ ...profile, services: next });
   };
 
-  const onConfirmServices = () => {
-    const labels = SERVICES.filter((sv) => profile.services.includes(sv.value)).map((sv) => sv.label);
+  const onConfirmServices = (services = profile.services) => {
+    const nextProfile = { ...profile, services };
+    setProfile(nextProfile);
+    const labels = SERVICES.filter((sv) => services.includes(sv.value)).map((sv) => sv.label);
     push({
       role: 'user',
       text: labels.length > 0 ? `Selected: ${labels.join(', ')}` : 'No additional services',
@@ -535,7 +596,7 @@ export function ChatCounsellor({
       text: 'Perfect. Let me find colleges that match everything you\'ve shared.',
       step: 'colleges',
     });
-    runRecommendations(profile);
+    runRecommendations(nextProfile);
   };
 
   // 8. College recommendations
@@ -574,6 +635,33 @@ export function ChatCounsellor({
         });
       });
   };
+
+  // Resume at the first unanswered step rather than restarting the journey.
+  useEffect(() => {
+    const nextStep = getNextJourneyStep(profile);
+    let responseTimer = 0;
+    const startTimer = window.setTimeout(() => {
+      setTyping(true);
+      responseTimer = window.setTimeout(() => {
+        setTyping(false);
+        const message = openingMessage(profile);
+        if (nextStep === 'colleges' && deferInitialRecommendations) {
+          message.text = 'Your preferences are complete. Your saved recommendations are available in Explore.';
+          message.showActions = 'scholarships';
+        }
+        push(message);
+        if (nextStep === 'colleges' && !deferInitialRecommendations) {
+          runRecommendations(profile);
+        }
+      }, 500);
+    }, 0);
+    return () => {
+      window.clearTimeout(startTimer);
+      window.clearTimeout(responseTimer);
+    };
+    // The profile is loaded before this component mounts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 11. Final step — guest mode collects student details then completes;
   //     auth mode keeps the email/CSV report flow.
@@ -793,7 +881,7 @@ export function ChatCounsellor({
           text: `I couldn't confirm delivery to ${email}, but your CSV report has been downloaded to your device. Please try the email again later.`,
         });
       }
-    } catch (e) {
+    } catch {
       setSending(false);
       setNotice(
         'Email delivery failed: the backend could not be reached. Your CSV report was still downloaded.'
@@ -823,6 +911,50 @@ export function ChatCounsellor({
     if (msg.step === 'accommodation-budget') return onAccommodationBudget(value);
     if (msg.step === 'email-form') return onEmailForm(value);
     if (msg.step === 'details-form') return onDetailsForm(value);
+  };
+
+  const currentQuestion = [...messages].reverse().find((message) => message.role === 'juno') ?? null;
+
+  const submitAnswer = (question: ChatMsg | null, rawAnswer: string): boolean => {
+    const answer = rawAnswer.trim();
+    if (!question || !answer) return false;
+    const dispatch = (handler: () => void) => {
+      answerTranscriptRef.current = answer;
+      try {
+        handler();
+        return true;
+      } finally {
+        answerTranscriptRef.current = null;
+      }
+    };
+
+    if (question.multi && question.step === 'services') {
+      const services = /^(none|no|nothing|no thanks|none of them)$/i.test(answer)
+        ? []
+        : matchSpokenChoices(answer, question.chips ?? []).map((choice) => choice.value);
+      if (services.length === 0 && !/^(none|no|nothing|no thanks|none of them)$/i.test(answer)) {
+        setError('I couldn’t match that to a support option. Try naming one or more options shown above.');
+        return false;
+      }
+      return dispatch(() => onConfirmServices(services));
+    }
+
+    const choice = matchSpokenChoice(answer, question.chips ?? []);
+    if (choice) {
+      return dispatch(() => onChip(question, choice.value));
+    }
+    if (question.step === 'location') {
+      return dispatch(() => onLocation(answer));
+    }
+    if (question.step === 'course') {
+      return dispatch(() => onCourse(answer));
+    }
+    if (question.input) {
+      return dispatch(() => onInput(question, answer));
+    }
+
+    setError('Choose one of the options shown above, or try saying it another way.');
+    return false;
   };
 
   const onRefine = () => {
@@ -865,6 +997,11 @@ export function ChatCounsellor({
 
   return (
     <div className="flex flex-col gap-4">
+      <VoiceAssistant
+        latestMessage={currentQuestion ? { id: currentQuestion.id, text: currentQuestion.text } : null}
+        onTranscript={(transcript) => submitAnswer(currentQuestion, transcript)}
+      />
+
       {/* Progress + preference summary */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -968,7 +1105,7 @@ export function ChatCounsellor({
                   </div>
                   {m.multi && (
                     <button
-                      onClick={onConfirmServices}
+                      onClick={() => onConfirmServices()}
                       className="rounded-full bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
                     >
                       Continue
@@ -982,7 +1119,7 @@ export function ChatCounsellor({
                   onSubmit={(e) => {
                     e.preventDefault();
                     const v = (e.currentTarget.elements.namedItem('q') as HTMLInputElement).value;
-                    if (v.trim()) onInput(m, v.trim());
+                    if (v.trim()) submitAnswer(m, v.trim());
                   }}
                   className="flex items-center gap-2 rounded-2xl border border-neutral-300 bg-white p-2 focus-within:ring-2 focus-within:ring-indigo-300"
                 >
@@ -1189,6 +1326,36 @@ export function ChatCounsellor({
           </div>
         )}
       </div>
+
+      {currentQuestion && !currentQuestion.input && currentQuestion.step !== 'upload' &&
+        currentQuestion.step !== 'review' && currentQuestion.step !== 'colleges' && (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const input = form.elements.namedItem('answer') as HTMLInputElement;
+              if (submitAnswer(currentQuestion, input.value)) form.reset();
+            }}
+            className="flex items-center gap-2 rounded-2xl border border-neutral-200 bg-white p-2 shadow-sm focus-within:ring-2 focus-within:ring-indigo-300"
+          >
+            <label htmlFor="chat-answer" className="sr-only">Type your answer to Juno</label>
+            <input
+              id="chat-answer"
+              name="answer"
+              type="text"
+              autoComplete="off"
+              placeholder="Type an answer, or choose an option above…"
+              className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm outline-none placeholder:text-neutral-400"
+            />
+            <button
+              type="submit"
+              aria-label="Send answer"
+              className="grid size-10 shrink-0 place-items-center rounded-xl bg-indigo-600 text-white transition hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+            >
+              <Send className="size-4" aria-hidden="true" />
+            </button>
+          </form>
+        )}
 
       {/* Preference summary */}
       {completedSteps.length > 0 && (

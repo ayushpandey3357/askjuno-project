@@ -14,8 +14,24 @@ import { GuestExplore } from './GuestExplore';
 import { api, type GuestSessionData } from '../lib/api';
 import { Card } from './ui';
 import type { Recommendation, StudentProfile } from '../types';
+import { getCompletedJourneySteps, getNextJourneyStep } from '../lib/journey';
+import { getColleges } from '../lib/collegeService';
+import { recommend } from '../lib/recommender';
 
 const SESSION_KEY = 'askjuno_guest_session';
+let guestSessionCreation: Promise<string> | null = null;
+
+function createGuestSession(): Promise<string> {
+  if (!guestSessionCreation) {
+    guestSessionCreation = api.guest.createSession()
+      .then(({ sessionId }) => {
+        localStorage.setItem(SESSION_KEY, sessionId);
+        return sessionId;
+      })
+      .finally(() => { guestSessionCreation = null; });
+  }
+  return guestSessionCreation;
+}
 
 function emptyProfile(): StudentProfile {
   return {
@@ -71,28 +87,11 @@ function buildPersistPayload(profile: StudentProfile, saved: Set<string>, compar
 }
 
 function completedSteps(profile: StudentProfile): string {
-  const done: string[] = [];
-  if (profile.destination) done.push('destination');
-  if (profile.location) done.push('location');
-  if (profile.level) done.push('programme');
-  if (profile.course) done.push('course');
-  if (profile.marks || profile.marksUploaded || profile.examName) done.push('scorecard');
-  if (profile.budget) done.push('budget');
-  if (profile.accommodation) done.push('accommodation');
-  if (profile.services.length > 0) done.push('services');
-  return done.join(',');
+  return getCompletedJourneySteps(profile).join(',');
 }
 
 function nextStep(profile: StudentProfile): string {
-  if (!profile.destination) return 'destination';
-  if (!profile.location) return 'location';
-  if (!profile.level) return 'programme';
-  if (!profile.course) return 'course';
-  if (!(profile.marks || profile.marksUploaded || profile.examName)) return 'scorecard';
-  if (!profile.budget) return 'budget';
-  if (!profile.accommodation) return 'accommodation';
-  if (profile.services.length === 0) return 'services';
-  return 'colleges';
+  return getNextJourneyStep(profile);
 }
 
 export function GuestCounsellor({
@@ -106,53 +105,86 @@ export function GuestCounsellor({
   const [recs, setRecs] = useState<Recommendation[]>([]);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [showExplore, setShowExplore] = useState(false);
+  const [sessionError, setSessionError] = useState('');
+  const [retryMode, setRetryMode] = useState<'initialize' | 'save' | 'signup'>('initialize');
+  const [pendingSignupProfile, setPendingSignupProfile] = useState<StudentProfile | null>(null);
+  const [initAttempt, setInitAttempt] = useState(0);
+  const profileRef = useRef(profile);
+  const hasRestoredSessionRef = useRef(false);
   const sessionIdRef = useRef<string>('');
   const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Initialise / restore guest session.
   useEffect(() => {
     let cancelled = false;
-    const existingId = localStorage.getItem(SESSION_KEY);
     const init = async () => {
+      setSessionError('');
+      setRetryMode('initialize');
       try {
-        let id = existingId;
-        if (!id) {
-          const created = await api.guest.createSession();
-          id = created.sessionId;
-          localStorage.setItem(SESSION_KEY, id);
-        } else {
-          const res = await api.guest.getSession(id);
+        const existingId = localStorage.getItem(SESSION_KEY);
+        let id = existingId || await createGuestSession();
+        if (existingId) {
+          const res = await api.guest.getSession(existingId);
           if (!res.success) {
-            // expired — create fresh
-            const created = await api.guest.createSession();
-            id = created.sessionId;
-            localStorage.setItem(SESSION_KEY, id);
+            id = await createGuestSession();
           } else if (res.session) {
+            if (cancelled) return;
+            const restoredProfile = hasRestoredSessionRef.current ? profileRef.current : fromSession(res.session);
             sessionIdRef.current = res.session.id;
-            setProfile(fromSession(res.session));
-            if (res.session.savedCollegeIds) setSaved(new Set(res.session.savedCollegeIds.split(',').filter(Boolean)));
-            // If the guest already completed to recommendations, skip to explore.
-            if ((res.session.completedSteps || '').includes('services') && res.session.recommendationIds) {
-              setShowExplore(true);
+            if (!hasRestoredSessionRef.current) {
+              profileRef.current = restoredProfile;
+              setProfile(restoredProfile);
             }
-            setLoading(false);
+            if (!hasRestoredSessionRef.current && res.session.savedCollegeIds) {
+              setSaved(new Set(res.session.savedCollegeIds.split(',').filter(Boolean)));
+            }
+            if (!hasRestoredSessionRef.current && res.session.comparedCollegeIds) {
+              setCompareIds(res.session.comparedCollegeIds.split(',').filter(Boolean).slice(-3));
+            }
+            hasRestoredSessionRef.current = true;
+            const recommendationIds = (res.session.recommendationIds || '').split(',').filter(Boolean);
+            if ((res.session.completedSteps || '').split(',').includes('services') && recommendationIds.length) {
+              try {
+                const colleges = await getColleges({
+                  destination: restoredProfile.destination || 'Both',
+                  location: restoredProfile.location,
+                  level: restoredProfile.level,
+                  course: restoredProfile.course,
+                  budget: Number(restoredProfile.budget) || 0,
+                  marks: restoredProfile.marks !== '' ? Number(restoredProfile.marks) : undefined,
+                });
+                const ranked = recommend(colleges, restoredProfile);
+                const byId = new Map(ranked.map((recommendation) => [recommendation.college.id, recommendation]));
+                const restored = recommendationIds
+                  .map((id) => byId.get(id))
+                  .filter((recommendation): recommendation is Recommendation => recommendation !== undefined);
+                if (!cancelled && restored.length) {
+                  setRecs(restored);
+                  setShowExplore(true);
+                }
+              } catch {
+                if (!cancelled) {
+                  setRetryMode('initialize');
+                  setSessionError('Your preferences were restored, but recommendations could not be refreshed. You can continue in chat.');
+                }
+              }
+            }
             return;
           }
         }
+        if (cancelled) return;
         sessionIdRef.current = id;
-      } catch {
-        // Fallback: create a new session
-        const created = await api.guest.createSession().catch(() => null);
-        if (created) {
-          localStorage.setItem(SESSION_KEY, created.sessionId);
-          sessionIdRef.current = created.sessionId;
+      } catch (error) {
+        if (!cancelled) {
+          setSessionError(error instanceof Error ? error.message : 'Could not load your saved guest session.');
         }
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-      if (!cancelled) setLoading(false);
     };
     init();
     return () => { cancelled = true; };
-  }, []);
+  }, [initAttempt]);
 
   // Debounced persistence of profile + saved/compare/recs.
   useEffect(() => {
@@ -161,7 +193,10 @@ export function GuestCounsellor({
     persistTimer.current = setTimeout(() => {
       const payload = buildPersistPayload(profile, saved, compareIds, recs.map((r) => r.college.id));
       payload.sessionId = sessionIdRef.current;
-      api.guest.updateSession(payload).catch(() => {});
+      api.guest.updateSession(payload).then(() => setSessionError('')).catch(() => {
+        setRetryMode('save');
+        setSessionError('Your latest changes could not be saved. Check your connection and retry.');
+      });
     }, 600);
     return () => { if (persistTimer.current) clearTimeout(persistTimer.current); };
   }, [profile, saved, compareIds, recs]);
@@ -171,12 +206,48 @@ export function GuestCounsellor({
     setShowExplore(true);
   };
 
-  const handleComplete = (finalProfile: StudentProfile) => {
+  const handleComplete = async (finalProfile: StudentProfile) => {
+    if (!sessionIdRef.current) {
+      setRetryMode('initialize');
+      setSessionError('Your guest session is unavailable. Retry saving before creating your account.');
+      return;
+    }
+    setPendingSignupProfile(finalProfile);
     // Persist final state (including student details) immediately.
     const payload = buildPersistPayload(finalProfile, saved, compareIds, recs.map((r) => r.college.id));
     payload.sessionId = sessionIdRef.current;
-    api.guest.updateSession(payload).catch(() => {});
+    try {
+      await api.guest.updateSession(payload);
+    } catch {
+      setRetryMode('signup');
+      setSessionError('Your latest changes could not be saved. Check your connection and retry.');
+      return;
+    }
+    setPendingSignupProfile(null);
     onSignupReady(finalProfile, sessionIdRef.current);
+  };
+
+  const retrySave = async () => {
+    if (!sessionIdRef.current) {
+      setInitAttempt((attempt) => attempt + 1);
+      return;
+    }
+    const payload = buildPersistPayload(profile, saved, compareIds, recs.map((r) => r.college.id));
+    payload.sessionId = sessionIdRef.current;
+    try {
+      await api.guest.updateSession(payload);
+      setSessionError('');
+      setRetryMode('initialize');
+    } catch {
+      setRetryMode('save');
+      setSessionError('Your latest changes could not be saved. Check your connection and retry.');
+    }
+  };
+
+  const retry = () => {
+    if (retryMode === 'initialize') setInitAttempt((attempt) => attempt + 1);
+    else if (retryMode === 'signup' && pendingSignupProfile) void handleComplete(pendingSignupProfile);
+    else void retrySave();
   };
 
   if (loading) {
@@ -194,35 +265,42 @@ export function GuestCounsellor({
             <div className="text-[11px] text-neutral-400">Complete your assessment, explore, then sign up</div>
           </div>
         </div>
-        {showExplore && (
+        {showExplore ? (
           <button
             onClick={() => setShowExplore(false)}
             className="flex items-center gap-1.5 rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-600 hover:border-indigo-400 hover:text-indigo-600"
           >
             <ArrowLeft className="size-3.5" /> Back to chat
           </button>
-        )}
+        ) : recs.length > 0 ? (
+          <button
+            onClick={() => setShowExplore(true)}
+            className="flex items-center gap-1.5 rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-600 hover:border-indigo-400 hover:text-indigo-600"
+          >
+            View recommendations
+          </button>
+        ) : null}
       </div>
 
-      {showExplore ? (
-        <GuestExplore
-          recommendations={recs}
-          profile={profile}
-          saved={saved}
-          onToggleSave={(id) =>
-            setSaved((s) => {
-              const n = new Set(s);
-              if (n.has(id)) n.delete(id);
-              else n.add(id);
-              return n;
-            })
-          }
-          onStartSignup={() => handleComplete(profile)}
-        />
-      ) : (
+      {sessionError && (
+        <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <span>{sessionError}</span>
+          <button
+            onClick={retry}
+            className="shrink-0 font-medium underline"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      <div className={showExplore ? 'hidden' : ''}>
         <ChatCounsellor
           profile={profile}
-          setProfile={setProfile}
+          setProfile={(nextProfile) => {
+            profileRef.current = nextProfile;
+            setProfile(nextProfile);
+          }}
           saved={saved}
           setSaved={setSaved}
           onOpenDetails={() => {}}
@@ -235,8 +313,36 @@ export function GuestCounsellor({
           mode="guest"
           onComplete={handleComplete}
           onRecommendationsReady={handleRecommendations}
+          onReset={() => {
+            setRecs([]);
+            setShowExplore(false);
+          }}
+          deferInitialRecommendations={showExplore}
         />
-      )}
+      </div>
+      <div className={showExplore ? '' : 'hidden'}>
+        <GuestExplore
+          recommendations={recs}
+          profile={profile}
+          saved={saved}
+          onToggleSave={(id) =>
+            setSaved((s) => {
+              const n = new Set(s);
+              if (n.has(id)) n.delete(id);
+              else n.add(id);
+              return n;
+            })
+          }
+          compareIds={compareIds}
+          onToggleCompare={(id) => setCompareIds((previous) =>
+            previous.includes(id)
+              ? previous.filter((compareId) => compareId !== id)
+              : previous.length < 3 ? [...previous, id] : previous
+          )}
+          onClearCompare={() => setCompareIds([])}
+          onStartSignup={() => handleComplete(profile)}
+        />
+      </div>
 
       {/* Guest badge */}
       <Card className="flex items-center gap-2 p-3 text-xs text-neutral-500">

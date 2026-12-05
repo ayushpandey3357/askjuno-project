@@ -126,6 +126,14 @@ The database is the **single source of truth**. The chat auto-saves to the DB
 after every step; on re-login the student sees a "Welcome back" prompt and can
 continue from the last incomplete step without re-answering.
 
+### Voice Conversations
+
+The shared counsellor chat supports browser speech recognition and speech
+synthesis when available. Voice answers and typed answers use the same chat
+handlers and admission journey state; no voice backend, external voice SDK, or
+additional browser storage is introduced. Students can continue by text when
+their browser or microphone does not support voice input.
+
 ## Security & Privacy
 
 - Passwords hashed with **bcryptjs** (10 rounds)
@@ -153,6 +161,7 @@ continue from the last incomplete step without re-answering.
 python3 server/test-api.py
 python3 server/test-e2e.py      # logged-in flow: 25 checks
 python3 server/test-guest.py    # guest-first flow: 36 checks (Scenarios A–D)
+node --experimental-strip-types --test tests/voice.test.ts
 ```
 
 - **test-e2e.py** — logged-in flow: register → login → complete journey →

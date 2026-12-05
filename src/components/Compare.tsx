@@ -2,35 +2,42 @@
 // ASK JUNO — College Comparison (up to 3)
 // ============================================================================
 import { useEffect, useState, useCallback } from 'react';
-import { X, ExternalLink, GitCompare } from 'lucide-react';
+import { X, ExternalLink, GitCompare, AlertTriangle } from 'lucide-react';
 import { api, type College } from '../lib/api';
 import { Card, EmptyState, LoadingState } from './ui';
 import type { NavKey } from './Sidebar';
+import { readSavedCompareIds } from '../lib/compare';
 
 export function Compare({ onNavigate }: { onNavigate: (k: NavKey) => void }) {
   const [ids, setIds] = useState<string[]>([]);
   const [colleges, setColleges] = useState<College[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const load = useCallback(async (collegeIds: string[]) => {
     if (!collegeIds.length) {
       setColleges([]);
       setLoading(false);
+      setError('');
       return;
     }
     setLoading(true);
     try {
       const res = await api.colleges.compare(collegeIds);
       setColleges(res.colleges);
+      setError('');
     } catch {
       setColleges([]);
+      setError('Could not load the comparison. Check your connection and try again.');
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    const saved = JSON.parse(localStorage.getItem('askjuno_compare') || '[]');
+    const stored = localStorage.getItem('askjuno_compare');
+    const saved = readSavedCompareIds(stored);
+    if (stored && saved.length === 0) setError('Saved comparison data was invalid. Start a new comparison to continue.');
     setIds(saved);
     if (saved.length) load(saved);
   }, [load]);
@@ -46,9 +53,12 @@ export function Compare({ onNavigate }: { onNavigate: (k: NavKey) => void }) {
 
   if (colleges.length === 0) {
     return (
-      <EmptyState icon={<GitCompare className="size-8" />} title="No colleges to compare"
-        description="Add up to 3 colleges from your recommendations to compare them side by side."
-        action={<button onClick={() => onNavigate('colleges')} className="rounded-full bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Browse colleges</button>} />
+      <div className="space-y-4">
+        {error && <div role="alert" className="mx-auto flex max-w-xl items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"><AlertTriangle className="size-4 shrink-0" /><span className="flex-1">{error}</span>{ids.length > 0 && <button onClick={() => load(ids)} className="shrink-0 font-semibold underline">Retry</button>}</div>}
+        <EmptyState icon={<GitCompare className="size-8" />} title="No colleges to compare"
+          description="Add up to 3 colleges from your recommendations to compare them side by side."
+          action={<button onClick={() => onNavigate('colleges')} className="rounded-full bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Browse colleges</button>} />
+      </div>
     );
   }
 
@@ -75,6 +85,7 @@ export function Compare({ onNavigate }: { onNavigate: (k: NavKey) => void }) {
 
       {/* Add from catalog */}
       <AddBar onToggle={toggle} selected={ids} />
+      {error && <div role="alert" className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"><AlertTriangle className="size-4 shrink-0" /><span className="flex-1">{error}</span><button onClick={() => load(ids)} className="shrink-0 font-semibold underline">Retry</button></div>}
 
       <Card className="overflow-x-auto p-0">
         <table className="w-full min-w-[640px] border-collapse">
@@ -109,13 +120,19 @@ export function Compare({ onNavigate }: { onNavigate: (k: NavKey) => void }) {
 function AddBar({ onToggle, selected }: { onToggle: (id: string) => void; selected: string[] }) {
   const [list, setList] = useState<College[]>([]);
   const [q, setQ] = useState('');
+  const [error, setError] = useState('');
   useEffect(() => {
-    api.colleges.catalog().then((r) => setList(r.colleges.slice(0, 17))).catch(() => setList([]));
+    let cancelled = false;
+    api.colleges.catalog()
+      .then((r) => { if (!cancelled) setList(r.colleges); })
+      .catch(() => { if (!cancelled) setError('Could not load colleges to compare.'); });
+    return () => { cancelled = true; };
   }, []);
   const filtered = list.filter((c) => c.name.toLowerCase().includes(q.toLowerCase()));
   return (
     <Card>
       <h2 className="mb-3 text-sm font-semibold text-neutral-700">Add a college to compare</h2>
+      {error && <p role="alert" className="mb-3 text-sm text-amber-700">{error}</p>}
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search colleges…"
         className="mb-3 w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm outline-none focus:border-indigo-400" />
       <div className="flex flex-wrap gap-2">

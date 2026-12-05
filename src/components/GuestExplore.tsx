@@ -18,7 +18,8 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { Card, Badge } from './ui';
-import { SCHOLARSHIPS, formatFees } from '../data';
+import { LOANS, SCHOLARSHIPS, formatFees } from '../data';
+import { isPlaceholderUrl } from '../lib/funding';
 import type { College, Recommendation, Scholarship, StudentProfile } from '../types';
 
 export function GuestExplore({
@@ -26,30 +27,30 @@ export function GuestExplore({
   profile,
   saved,
   onToggleSave,
+  compareIds,
+  onToggleCompare,
+  onClearCompare,
   onStartSignup,
 }: {
   recommendations: Recommendation[];
   profile: StudentProfile;
   saved: Set<string>;
   onToggleSave: (id: string) => void;
+  compareIds: string[];
+  onToggleCompare: (id: string) => void;
+  onClearCompare: () => void;
   onStartSignup: () => void;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [compare, setCompare] = useState<string[]>([]);
-
-  const toggleCompare = (id: string) => {
-    setCompare((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : prev.length < 3 ? [...prev, id] : prev
-    );
-  };
-
-  const compareColleges = compare
+  const compareColleges = compareIds
     .map((id) => recommendations.find((r) => r.college.id === id)?.college)
     .filter(Boolean) as College[];
 
   const relevantScholarships: Scholarship[] = SCHOLARSHIPS.filter((s) =>
-    profile.destination === 'Abroad' ? s.forAbroad : !s.forAbroad || profile.destination === 'Both'
+    !isPlaceholderUrl(s.link) &&
+    (profile.destination === 'Abroad' ? s.forAbroad : !s.forAbroad || profile.destination === 'Both')
   );
+  const loans = LOANS.filter((loan) => !isPlaceholderUrl(loan.link));
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -75,7 +76,7 @@ export function GuestExplore({
           const c = r.college;
           const isExpanded = expanded === c.id;
           const isSaved = saved.has(c.id);
-          const isComparing = compare.includes(c.id);
+          const isComparing = compareIds.includes(c.id);
           return (
             <Card key={c.id} className="p-5">
               <div className="flex items-start justify-between gap-2">
@@ -95,7 +96,7 @@ export function GuestExplore({
                     <Heart className="size-3.5" />
                   </button>
                   <button
-                    onClick={() => toggleCompare(c.id)}
+                    onClick={() => onToggleCompare(c.id)}
                     className={`rounded-full p-1.5 transition ${
                       isComparing ? 'bg-indigo-600 text-white' : 'bg-neutral-100 text-neutral-400 hover:bg-indigo-100 hover:text-indigo-600'
                     }`}
@@ -165,7 +166,7 @@ export function GuestExplore({
             <h2 className="text-sm font-semibold text-neutral-700">
               Compare ({compareColleges.length}/3)
             </h2>
-            <button onClick={() => setCompare([])} className="text-xs text-neutral-400 hover:text-rose-600">
+            <button onClick={onClearCompare} className="text-xs text-neutral-400 hover:text-rose-600">
               <X className="size-4" /> Clear
             </button>
           </div>
@@ -205,6 +206,34 @@ export function GuestExplore({
           ))}
         </div>
       </Card>
+
+      {loans.length > 0 && (
+        <Card>
+          <div className="mb-3 flex items-center gap-2">
+            <GraduationCap className="size-5 text-emerald-600" />
+            <h2 className="text-sm font-semibold text-neutral-700">Education loans</h2>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {loans.map((loan) => (
+              <div key={loan.id} className="rounded-xl border border-neutral-200 p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-medium text-neutral-800">{loan.name}</h3>
+                    <p className="text-xs text-neutral-500">{loan.bank}</p>
+                  </div>
+                  {loan.verified && <Badge tone="emerald">Verified</Badge>}
+                </div>
+                <p className="mt-2 text-sm font-semibold text-emerald-700">{loan.amount}</p>
+                <p className="mt-1 text-xs text-neutral-500">Interest: {loan.interest} · Tenure: {loan.tenure}</p>
+                <p className="mt-1 text-xs text-neutral-500">{loan.eligibility}</p>
+                <a href={loan.link} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline">
+                  Official site <ExternalLink className="size-3" />
+                </a>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {/* Signup CTA */}
       <div className="rounded-2xl border border-indigo-200 bg-indigo-50 p-6 text-center">

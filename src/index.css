@@ -52,3 +52,48 @@ body {
 .animate-pulse-dot {
   animation: pulse-dot 1.6s ease-in-out infinite;
 }
+
+@keyframes voice-orb-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(99 102 241 / 24%), 0 10px 24px rgb(99 102 241 / 20%);
+  }
+  50% {
+    box-shadow: 0 0 0 12px rgb(99 102 241 / 0%), 0 10px 24px rgb(99 102 241 / 20%);
+  }
+}
+
+.voice-orb {
+  animation: voice-orb-pulse 2.4s ease-in-out infinite;
+}
+
+.voice-orb-listening {
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
+  animation: voice-orb-pulse 1.2s ease-in-out infinite;
+}
+
+.voice-wave-bar {
+  width: 3px;
+  background: currentColor;
+  transform-origin: center;
+}
+
+.voice-wave-active {
+  animation: voice-wave 0.85s ease-in-out infinite alternate;
+}
+
+@keyframes voice-wave {
+  from {
+    transform: scaleY(0.35);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-orb,
+  .voice-wave-active {
+    animation: none;
+  }
+}

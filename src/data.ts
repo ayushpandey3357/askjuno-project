@@ -541,28 +541,6 @@ export const SCHOLARSHIPS: Scholarship[] = [
     forAbroad: true,
     verified: true,
   },
-  {
-    id: 'sch-ab-chelsea',
-    name: 'Chelsea International Scholarship',
-    provider: 'Chelsea Foundation',
-    amount: 'Up to $10,000 / year',
-    eligibility: 'International students with excellent grades applying abroad',
-    deadline: 'January 31',
-    link: 'https://example.com/chelsea',
-    forAbroad: true,
-    verified: false,
-  },
-  {
-    id: 'sch-ab-destination',
-    name: 'Destination University Scholarship',
-    provider: 'University specific',
-    amount: '10–50% tuition waiver',
-    eligibility: 'International applicants; varies by university',
-    deadline: 'Varies (Jan–Mar)',
-    link: 'https://example.com/destination',
-    forAbroad: true,
-    verified: false,
-  },
 ];
 
 export const LOANS: Loan[] = [
@@ -587,17 +565,6 @@ export const LOANS: Loan[] = [
     eligibility: 'Indian students; secured/unsecured options',
     link: 'https://www.pnb.co.in',
     verified: true,
-  },
-  {
-    id: 'loan-ab-intl',
-    name: 'International Student Loan',
-    bank: 'Global Lender Network',
-    amount: 'Up to full cost of attendance',
-    interest: '9.0% – 13.0% p.a.',
-    tenure: 'Up to 20 years',
-    eligibility: 'International students with a co-signer or collateral',
-    link: 'https://example.com/intl-student-loan',
-    verified: false,
   },
 ];
 

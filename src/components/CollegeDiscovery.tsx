@@ -2,7 +2,7 @@
 // ASK JUNO — College Discovery
 // ============================================================================
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   BadgeCheck,
@@ -36,9 +36,8 @@ export function CollegeDiscovery({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [colleges, setColleges] = useState<College[]>([]);
-  const [loaded, setLoaded] = useState(false);
 
-  const load = () => {
+  const load = useCallback(() => {
     setLoading(true);
     setError('');
     getColleges({
@@ -50,20 +49,17 @@ export function CollegeDiscovery({
     })
       .then((c) => {
         setColleges(c);
-        setLoaded(true);
         setLoading(false);
       })
       .catch(() => {
         setError('Could not load colleges. Please try again.');
         setLoading(false);
       });
-  };
+  }, [profile.budget, profile.course, profile.destination, profile.level, profile.location]);
 
-  // initial load
-  useMemo(() => {
-    if (!loaded) load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const filtered = useMemo(() => {
     let list = colleges;

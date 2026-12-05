@@ -57,7 +57,7 @@ export function Sidebar({
   userName: string;
 }) {
   return (
-    <aside className="flex h-full w-60 flex-col border-r border-neutral-200 bg-white">
+    <aside className="hidden h-full w-60 shrink-0 flex-col border-r border-neutral-200 bg-white md:flex">
       {/* Brand */}
       <div className="flex items-center gap-2.5 px-5 py-5">
         <div className="grid h-8 w-8 place-items-center rounded-lg bg-indigo-600 font-serif text-base text-white">
@@ -111,6 +111,41 @@ export function Sidebar({
         </button>
       </div>
     </aside>
+  );
+}
+
+export function MobileNav({
+  active,
+  onNavigate,
+}: {
+  active: NavKey;
+  onNavigate: (key: NavKey) => void;
+}) {
+  return (
+    <nav
+      aria-label="Main navigation"
+      className="sticky top-0 z-20 flex gap-1 overflow-x-auto border-b border-neutral-200 bg-white px-2 py-2 md:hidden"
+    >
+      {NAV_ITEMS.map((item) => {
+        const isActive = active === item.key;
+        return (
+          <button
+            key={item.key}
+            type="button"
+            aria-current={isActive ? 'page' : undefined}
+            onClick={() => onNavigate(item.key)}
+            className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+              isActive
+                ? 'bg-indigo-50 text-indigo-700'
+                : 'text-neutral-500 hover:bg-neutral-50 hover:text-neutral-800'
+            }`}
+          >
+            <item.icon className="size-4" aria-hidden="true" />
+            {item.label}
+          </button>
+        );
+      })}
+    </nav>
   );
 }
 
